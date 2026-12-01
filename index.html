@@ -1,0 +1,1568 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="AirTrack Pro">
+    <title>AirTrack Pro - บันทึกคุณภาพอากาศแยกตามห้อง</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Google Fonts: Prompt & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --ios-bg: #F2F2F7;
+            --ios-card: #FFFFFF;
+            --ios-blue: #007AFF;
+            --ios-green: #34C759;
+            --ios-orange: #FF9500;
+            --ios-red: #FF3B30;
+        }
+
+        body {
+            font-family: 'Prompt', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: var(--ios-bg);
+            color: #1C1C1E;
+            -webkit-tap-highlight-color: transparent;
+            padding-top: env(safe-area-inset-top);
+            padding-bottom: calc(88px + env(safe-area-inset-bottom));
+            overscroll-behavior-y: none;
+        }
+
+        .ios-header {
+            background: rgba(242, 242, 247, 0.88);
+            backdrop-filter: saturate(180%) blur(20px);
+            -webkit-backdrop-filter: saturate(180%) blur(20px);
+            padding-top: max(12px, env(safe-area-inset-top));
+        }
+
+        .ios-tab-bar {
+            background: rgba(255, 255, 255, 0.94);
+            backdrop-filter: saturate(180%) blur(20px);
+            -webkit-backdrop-filter: saturate(180%) blur(20px);
+            padding-bottom: max(10px, env(safe-area-inset-bottom));
+            border-top: 0.5px solid rgba(0, 0, 0, 0.12);
+        }
+
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        .tab-content {
+            display: none;
+            animation: fadeIn 0.2s ease-out;
+        }
+        .tab-content.active {
+            display: block;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Prevent iOS Safari zoom on input focus */
+        input[type="number"], input[type="text"], input[type="datetime-local"], select {
+            font-size: 16px !important;
+        }
+
+        @keyframes scanLine {
+            0% { top: 0%; }
+            50% { top: 96%; }
+            100% { top: 0%; }
+        }
+        .scan-overlay {
+            position: absolute;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: linear-gradient(90deg, transparent, #38BDF8, #34D399, transparent);
+            box-shadow: 0 0 14px #38BDF8;
+            animation: scanLine 1.8s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body class="antialiased selection:bg-blue-500 selection:text-white overflow-x-hidden">
+
+    <!-- Sticky iOS Header -->
+    <header class="ios-header sticky top-0 z-30 px-4 pb-3 border-b border-gray-200/80">
+        <div class="max-w-lg mx-auto flex items-center justify-between">
+            <div>
+                <div class="flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">AirTrack Pro • iPhone Edition</span>
+                </div>
+                <h1 id="headerTitle" class="text-xl font-bold tracking-tight text-gray-900">บันทึกคุณภาพอากาศ</h1>
+            </div>
+            <div class="flex items-center gap-2">
+                <span id="recordCountBadge" class="text-xs font-semibold bg-white text-gray-700 px-3 py-1 rounded-full shadow-xs border border-gray-200">
+                    0 รายการ
+                </span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Toast Notification Banner (No alert() used) -->
+    <div id="toastContainer" class="fixed top-16 left-4 right-4 z-50 pointer-events-none flex justify-center">
+        <div id="toastBox" class="hidden max-w-md w-full bg-gray-900/95 text-white px-4 py-3 rounded-2xl shadow-xl backdrop-blur-md flex items-center gap-3 transition-all duration-300 transform -translate-y-4 opacity-0">
+            <i id="toastIcon" data-lucide="check-circle-2" class="w-5 h-5 text-emerald-400 shrink-0"></i>
+            <p id="toastMessage" class="text-sm font-medium leading-snug"></p>
+        </div>
+    </div>
+
+    <!-- Main Container -->
+    <main class="max-w-lg mx-auto px-4 pt-4 space-y-4">
+
+        <!-- ========================================================= -->
+        <!-- TAB 1: RECORD (บันทึกค่า & AI OCR)                        -->
+        <!-- ========================================================= -->
+        <section id="tab-record" class="tab-content active space-y-4">
+
+            <!-- Step 1: Room Selection -->
+            <div class="bg-white rounded-3xl p-4 shadow-xs border border-gray-100 space-y-3">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-sm font-bold text-gray-800 flex items-center gap-1.5">
+                        <i data-lucide="door-open" class="w-4 h-4 text-blue-500"></i>
+                        1. เลือกห้องที่ตรวจวัด
+                    </h2>
+                    <button type="button" id="toggleAddRoomBtn" class="text-xs font-semibold text-blue-600 bg-blue-50 px-3 py-1.5 rounded-full active:bg-blue-100">
+                        + เพิ่มห้อง
+                    </button>
+                </div>
+
+                <!-- Add Room Form -->
+                <div id="addRoomForm" class="hidden flex gap-2 pt-1">
+                    <input type="text" id="newRoomInput" placeholder="ชื่อห้อง เช่น ห้องพระ, ระเบียง..." class="flex-1 bg-gray-100 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <button type="button" id="saveNewRoomBtn" class="bg-blue-600 text-white text-sm font-semibold px-4 py-2.5 rounded-xl active:bg-blue-700">
+                        เพิ่ม
+                    </button>
+                </div>
+
+                <!-- Room Quick Selector Pills -->
+                <div id="roomPillsContainer" class="flex flex-wrap gap-2"></div>
+            </div>
+
+            <!-- Step 2: Camera / Photo Upload & AI Vision OCR -->
+            <div class="bg-white rounded-3xl p-4 shadow-xs border border-gray-100 space-y-3">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-sm font-bold text-gray-800 flex items-center gap-1.5">
+                        <i data-lucide="camera" class="w-4 h-4 text-blue-500"></i>
+                        2. ถ่ายรูป / เลือกรูปหน้าจอเครื่องวัด
+                    </h2>
+                    <button type="button" id="clearPhotoBtn" class="hidden text-xs font-semibold text-red-500 px-2 py-1 rounded-lg active:bg-red-50">
+                        ลบรูป
+                    </button>
+                </div>
+
+                <!-- Native iOS File Picker (No capture attribute so user gets Photo Library + Take Photo sheet) -->
+                <input type="file" id="imageInput" accept="image/*" class="hidden">
+
+                <!-- Upload Dropzone -->
+                <div id="uploadPrompt" onclick="document.getElementById('imageInput').click()" class="cursor-pointer border-2 border-dashed border-blue-200 bg-blue-50/50 hover:bg-blue-50 active:scale-[0.99] transition-all rounded-2xl p-6 text-center space-y-2">
+                    <div class="w-14 h-14 mx-auto rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-600/20">
+                        <i data-lucide="scan-line" class="w-7 h-7"></i>
+                    </div>
+                    <div class="pt-1">
+                        <p class="text-base font-bold text-gray-900">แตะเพื่อถ่ายรูป หรือ เลือกจากคลังภาพ</p>
+                        <p class="text-xs text-gray-500 mt-1 leading-relaxed">
+                            รองรับรูปความละเอียดสูงจาก iPhone (ย่อขนาดอัตโนมัติ)<br>
+                            AI จะอ่านตัวเลขและวัน-เวลาจากหน้าจอเครื่องวัดให้ทันที
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Image Preview & Status -->
+                <div id="previewContainer" class="hidden relative rounded-2xl overflow-hidden bg-gray-950 border border-gray-200">
+                    <img id="imagePreview" src="" alt="Monitor Preview" class="w-full max-h-64 object-contain mx-auto">
+
+                    <!-- Scanning Overlay -->
+                    <div id="aiScanningOverlay" class="hidden absolute inset-0 bg-black/65 backdrop-blur-xs flex flex-col items-center justify-center text-white p-4 text-center">
+                        <div class="scan-overlay"></div>
+                        <div class="w-10 h-10 border-3 border-white/30 border-t-sky-400 rounded-full animate-spin mb-2.5"></div>
+                        <p id="scanningStepTitle" class="text-sm font-bold">กำลังย่อขนาดภาพและอ่านค่าด้วย AI...</p>
+                        <p id="scanningStepSub" class="text-xs text-gray-300 mt-1">ใช้เวลาประมาณ 3-8 วินาที (ตัดอัตโนมัติหากเกิน 20 วิ)</p>
+                    </div>
+
+                    <!-- Compression & OCR Status Bar -->
+                    <div class="bg-gray-900 text-white px-3.5 py-2.5 space-y-1.5">
+                        <div class="flex items-center justify-between text-xs gap-2">
+                            <span id="compressionBadge" class="text-[11px] text-gray-400 font-mono">JPEG 1024px</span>
+                            <div class="flex items-center gap-3">
+                                <button type="button" id="rescanBtn" class="text-sky-400 font-semibold active:opacity-70 flex items-center gap-1">
+                                    <i data-lucide="refresh-cw" class="w-3 h-3"></i> สแกนซ้ำ
+                                </button>
+                                <button type="button" onclick="document.getElementById('imageInput').click()" class="text-gray-300 font-semibold active:opacity-70">
+                                    เปลี่ยนรูป
+                                </button>
+                            </div>
+                        </div>
+                        <div id="aiStatusBanner" class="text-xs font-medium text-emerald-400 flex items-start gap-1.5">
+                            <i data-lucide="sparkles" class="w-3.5 h-3.5 mt-0.5 shrink-0"></i>
+                            <span id="aiStatusText">พร้อมอ่านค่า</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Step 3: Form Data (Always accessible for manual entry or editing AI output) -->
+            <form id="measurementForm" class="bg-white rounded-3xl p-4 shadow-xs border border-gray-100 space-y-4">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-sm font-bold text-gray-800 flex items-center gap-1.5">
+                        <i data-lucide="sliders-horizontal" class="w-4 h-4 text-blue-500"></i>
+                        3. ตรวจสอบวัน-เวลา และตัวเลขที่วัดได้
+                    </h2>
+                    <button type="button" id="resetFormBtn" class="text-xs font-medium text-gray-400 hover:text-gray-600 px-2 py-1">
+                        ล้างค่า
+                    </button>
+                </div>
+
+                <!-- 3-Tier Timestamp Box -->
+                <div class="bg-gray-50 rounded-2xl p-3 border border-gray-200/90 space-y-2">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <label for="recordTimestamp" class="text-xs font-bold text-gray-700 flex items-center gap-1.5">
+                            <i data-lucide="calendar-clock" class="w-3.5 h-3.5 text-blue-500"></i>
+                            วัน-เดือน-ปี และเวลา
+                        </label>
+                        <span id="timestampSourceBadge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-gray-200 text-gray-700">
+                            เวลาปัจจุบันของเครื่อง
+                        </span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <input type="datetime-local" id="recordTimestamp" class="flex-1 bg-white text-gray-900 font-semibold rounded-xl px-3 py-2.5 border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <button type="button" id="resetTimeNowBtn" class="bg-white hover:bg-gray-100 active:scale-95 text-gray-700 border border-gray-200 px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1 shrink-0 transition-all">
+                            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> ปัจจุบัน
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Primary Metrics Grid (Mold & Air Stuffiness) -->
+                <div class="grid grid-cols-2 gap-3">
+                    <!-- Humidity (%RH) -->
+                    <div class="bg-blue-50/70 border border-blue-100 rounded-2xl p-3">
+                        <label for="valHumidity" class="block text-xs font-bold text-blue-950 mb-1">ความชื้น (%RH)</label>
+                        <div class="flex items-baseline gap-1">
+                            <input type="number" step="0.1" inputmode="decimal" id="valHumidity" placeholder="58.0" class="w-full bg-white rounded-xl px-2.5 py-2 font-bold text-gray-900 border border-blue-200 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <span class="text-xs font-semibold text-gray-500">%</span>
+                        </div>
+                        <p id="humidityLiveHint" class="text-[11px] text-gray-500 mt-1.5">เกณฑ์ดี: &lt; 60% (กันเชื้อรา)</p>
+                    </div>
+
+                    <!-- CO2 (ppm) -->
+                    <div class="bg-emerald-50/70 border border-emerald-100 rounded-2xl p-3">
+                        <label for="valCo2" class="block text-xs font-bold text-emerald-950 mb-1">CO2 (ppm)</label>
+                        <div class="flex items-baseline gap-1">
+                            <input type="number" step="1" inputmode="numeric" id="valCo2" placeholder="650" class="w-full bg-white rounded-xl px-2.5 py-2 font-bold text-gray-900 border border-emerald-200 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                            <span class="text-xs font-semibold text-gray-500">ppm</span>
+                        </div>
+                        <p id="co2LiveHint" class="text-[11px] text-gray-500 mt-1.5">เกณฑ์ดี: &lt; 1,000 ppm</p>
+                    </div>
+                </div>
+
+                <!-- Secondary Metrics Grid -->
+                <div class="grid grid-cols-3 gap-2.5">
+                    <div class="bg-gray-50 rounded-2xl p-2.5 border border-gray-100">
+                        <label for="valTemp" class="block text-[11px] font-semibold text-gray-600 mb-1">อุณหภูมิ (°C)</label>
+                        <input type="number" step="0.1" inputmode="decimal" id="valTemp" placeholder="26.5" class="w-full bg-white rounded-xl px-2 py-2 font-bold text-gray-900 border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+
+                    <div class="bg-gray-50 rounded-2xl p-2.5 border border-gray-100">
+                        <label for="valPm25" class="block text-[11px] font-semibold text-gray-600 mb-1">PM2.5 (µg/m³)</label>
+                        <input type="number" step="0.1" inputmode="decimal" id="valPm25" placeholder="12" class="w-full bg-white rounded-xl px-2 py-2 font-bold text-gray-900 border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+
+                    <div class="bg-gray-50 rounded-2xl p-2.5 border border-gray-100">
+                        <label for="valPm10" class="block text-[11px] font-semibold text-gray-600 mb-1">PM10 (µg/m³)</label>
+                        <input type="number" step="0.1" inputmode="decimal" id="valPm10" placeholder="18" class="w-full bg-white rounded-xl px-2 py-2 font-bold text-gray-900 border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+
+                    <div class="bg-gray-50 rounded-2xl p-2.5 border border-gray-100">
+                        <label for="valTvoc" class="block text-[11px] font-semibold text-gray-600 mb-1">TVOC (mg/m³)</label>
+                        <input type="number" step="0.001" inputmode="decimal" id="valTvoc" placeholder="0.085" class="w-full bg-white rounded-xl px-2 py-2 font-bold text-gray-900 border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+
+                    <div class="bg-gray-50 rounded-2xl p-2.5 border border-gray-100">
+                        <label for="valHcho" class="block text-[11px] font-semibold text-gray-600 mb-1">HCHO (mg/m³)</label>
+                        <input type="number" step="0.001" inputmode="decimal" id="valHcho" placeholder="0.012" class="w-full bg-white rounded-xl px-2 py-2 font-bold text-gray-900 border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+
+                    <div class="bg-gray-50 rounded-2xl p-2.5 border border-gray-100">
+                        <label for="valAqi" class="block text-[11px] font-semibold text-gray-600 mb-1">AQI</label>
+                        <input type="number" step="1" inputmode="numeric" id="valAqi" placeholder="25" class="w-full bg-white rounded-xl px-2 py-2 font-bold text-gray-900 border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                </div>
+
+                <!-- Optional Note -->
+                <div>
+                    <input type="text" id="valNote" placeholder="บันทึกเพิ่มเติม (เช่น เปิดแอร์ 25°C, หลังเปิดพัดลมระบายอากาศ...)" class="w-full bg-gray-50 rounded-xl px-3.5 py-2.5 text-sm border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+
+                <!-- Save Button -->
+                <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 active:scale-[0.99] transition-all text-white font-bold text-base py-3.5 rounded-2xl shadow-lg shadow-blue-600/25 flex items-center justify-center gap-2">
+                    <i data-lucide="save" class="w-5 h-5"></i>
+                    บันทึกข้อมูลลง "<span id="selectedRoomBtnLabel">ห้องนอนใหญ่</span>"
+                </button>
+            </form>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- TAB 2: STATS & CHARTS (สถิติ & ความเสี่ยงเชื้อรา)          -->
+        <!-- ========================================================= -->
+        <section id="tab-stats" class="tab-content space-y-4">
+
+            <!-- Room Filter Pills -->
+            <div class="space-y-1.5">
+                <label class="text-xs font-bold text-gray-500 px-1">1. เลือกดูสถิติตามห้อง</label>
+                <div id="statsRoomFilter" class="flex gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+            </div>
+
+            <!-- Metric Selector Pills (Quick Switcher) -->
+            <div class="space-y-1.5">
+                <label class="text-xs font-bold text-gray-500 px-1">2. เลือกค่าที่ต้องการวิเคราะห์</label>
+                <div id="statsMetricPills" class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1"></div>
+            </div>
+
+            <!-- Dynamic Top Alert & Metric Standard Description Card -->
+            <div id="dynamicTopAlertCard" class="rounded-3xl p-4 border shadow-xs transition-all space-y-3 bg-white border-gray-200">
+                <div class="flex items-start gap-3">
+                    <div id="dynamicAlertIconBg" class="w-10 h-10 rounded-2xl bg-blue-500 text-white flex items-center justify-center shrink-0 mt-0.5">
+                        <i id="dynamicAlertIcon" data-lucide="info" class="w-5 h-5"></i>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <span id="dynamicAlertBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">สถานะ</span>
+                            <span id="dynamicStandardTag" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-700">เกณฑ์มาตรฐาน</span>
+                        </div>
+                        <h3 id="dynamicAlertTitle" class="text-sm font-bold text-gray-900 mt-1 leading-snug">กำลังโหลดข้อมูล...</h3>
+                        <p id="dynamicAlertAdvice" class="text-xs text-gray-700 mt-1 leading-relaxed"></p>
+                    </div>
+                </div>
+                <!-- Metric Standard Context Box -->
+                <div id="metricContextBox" class="bg-white/75 rounded-2xl p-3 border border-black/5 text-xs text-gray-600 leading-relaxed flex items-start gap-2">
+                    <i data-lucide="book-open" class="w-4 h-4 text-gray-400 shrink-0 mt-0.5"></i>
+                    <span id="metricStandardDesc">คำอธิบายเกณฑ์มาตรฐานของค่าที่เลือก</span>
+                </div>
+            </div>
+
+            <!-- KPI Cards -->
+            <div class="grid grid-cols-2 gap-3">
+                <div class="bg-white rounded-3xl p-4 shadow-xs border border-gray-100">
+                    <span class="text-xs font-medium text-gray-500">ค่าล่าสุดที่บันทึก</span>
+                    <div class="mt-1 flex items-baseline gap-1">
+                        <span id="statLatest" class="text-2xl font-bold text-gray-900">-</span>
+                        <span id="statUnit1" class="text-xs font-semibold text-gray-500">%</span>
+                    </div>
+                    <p id="statLatestTime" class="text-[11px] text-gray-400 mt-1 truncate">ยังไม่มีข้อมูล</p>
+                </div>
+
+                <div class="bg-white rounded-3xl p-4 shadow-xs border border-gray-100">
+                    <span class="text-xs font-medium text-gray-500">ค่าเฉลี่ย (Average)</span>
+                    <div class="mt-1 flex items-baseline gap-1">
+                        <span id="statAvg" class="text-2xl font-bold text-blue-600">-</span>
+                        <span id="statUnit2" class="text-xs font-semibold text-gray-500">%</span>
+                    </div>
+                    <p id="statMinMax" class="text-[11px] text-gray-500 mt-1">ต่ำสุด - / สูงสุด -</p>
+                </div>
+            </div>
+
+            <!-- Interactive Chart Card with Standard Reference Lines -->
+            <div class="bg-white rounded-3xl p-4 shadow-xs border border-gray-100 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-sm font-bold text-gray-900 flex items-center gap-1.5">
+                        <i data-lucide="trending-up" class="w-4 h-4 text-blue-500"></i>
+                        <span id="chartHeadingTitle">กราฟแนวโน้มความชื้น</span>
+                    </h2>
+                    <select id="statsMetricSelect" class="bg-gray-100 text-gray-800 text-xs font-bold rounded-xl px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="humidity">ความชื้น (%RH)</option>
+                        <option value="co2">CO2 (ppm)</option>
+                        <option value="pm25">PM2.5 (µg/m³)</option>
+                        <option value="pm10">PM10 (µg/m³)</option>
+                        <option value="tvoc">TVOC (mg/m³)</option>
+                        <option value="hcho">HCHO (mg/m³)</option>
+                        <option value="temp">อุณหภูมิ (°C)</option>
+                        <option value="aqi">AQI</option>
+                    </select>
+                </div>
+
+                <!-- Standard Threshold Legend Pills -->
+                <div id="chartThresholdLegend" class="flex flex-wrap items-center gap-1.5 text-[11px] bg-gray-50 px-3 py-2 rounded-2xl border border-gray-100">
+                </div>
+
+                <div class="relative h-64 w-full">
+                    <canvas id="airChart"></canvas>
+                    <div id="emptyChartOverlay" class="hidden absolute inset-0 flex flex-col items-center justify-center text-center p-4 bg-white/95 rounded-2xl">
+                        <i data-lucide="bar-chart-3" class="w-9 h-9 text-gray-300 mb-2"></i>
+                        <p class="text-sm font-semibold text-gray-600">ยังไม่มีข้อมูลสำหรับแสดงกราฟ</p>
+                        <button type="button" onclick="loadDemoData()" class="mt-2.5 text-xs font-bold text-blue-600 bg-blue-50 px-4 py-2 rounded-full active:bg-blue-100">
+                            โหลดข้อมูลตัวอย่าง (Demo)
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Room Comparison Breakdown -->
+            <div class="bg-white rounded-3xl p-4 shadow-xs border border-gray-100 space-y-3">
+                <h3 class="text-sm font-bold text-gray-900 flex items-center gap-1.5">
+                    <i data-lucide="layout-grid" class="w-4 h-4 text-blue-500"></i>
+                    สรุปค่าเฉลี่ยเปรียบเทียบรายห้อง
+                </h3>
+                <div id="roomComparisonList" class="space-y-2.5"></div>
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- TAB 3: HISTORY & EXPORT (ประวัติ & ส่งออกข้อมูล)           -->
+        <!-- ========================================================= -->
+        <section id="tab-history" class="tab-content space-y-4">
+
+            <!-- Export & Backup Card -->
+            <div class="bg-white rounded-3xl p-4 shadow-xs border border-gray-100 space-y-3">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-sm font-bold text-gray-900 flex items-center gap-1.5">
+                        <i data-lucide="database" class="w-4 h-4 text-blue-500"></i>
+                        ส่งออกและสำรองข้อมูล (iPhone)
+                    </h2>
+                    <span class="text-[11px] text-emerald-700 font-semibold bg-emerald-50 px-2.5 py-0.5 rounded-full">
+                        บันทึกอัตโนมัติ
+                    </span>
+                </div>
+                <p class="text-xs text-gray-500 leading-relaxed">
+                    ส่งออกเป็นไฟล์ <strong>CSV</strong> (รองรับภาษาไทยใน Apple Numbers และ Excel) หรือสำรองไฟล์ <strong>JSON</strong> เก็บไว้ใน iCloud Drive
+                </p>
+
+                <div class="grid grid-cols-2 gap-2.5 pt-1">
+                    <button type="button" id="exportCsvBtn" class="bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-bold py-3 px-3 rounded-2xl flex items-center justify-center gap-1.5 shadow-xs">
+                        <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                        Export CSV (Numbers/Excel)
+                    </button>
+                    <button type="button" id="exportJsonBtn" class="bg-gray-900 hover:bg-gray-800 active:scale-[0.98] text-white text-xs font-bold py-3 px-3 rounded-2xl flex items-center justify-center gap-1.5 shadow-xs">
+                        <i data-lucide="download" class="w-4 h-4"></i>
+                        สำรองไฟล์ JSON
+                    </button>
+                </div>
+
+                <div class="flex items-center justify-between pt-2 border-t border-gray-100 text-xs">
+                    <label class="cursor-pointer text-blue-600 font-bold flex items-center gap-1 active:opacity-70 py-1">
+                        <i data-lucide="upload" class="w-3.5 h-3.5"></i> กู้คืนจากไฟล์ JSON
+                        <input type="file" id="importJsonInput" accept=".json" class="hidden">
+                    </label>
+                    <button type="button" onclick="loadDemoData()" class="text-gray-600 font-semibold hover:text-blue-600 py-1">
+                        + โหลดข้อมูลตัวอย่าง
+                    </button>
+                </div>
+            </div>
+
+            <!-- History Filter Header -->
+            <div class="flex items-center justify-between px-1">
+                <h3 class="text-sm font-bold text-gray-800">ประวัติการบันทึกทั้งหมด</h3>
+                <select id="historyRoomFilter" class="bg-white border border-gray-200 text-gray-700 text-xs font-bold rounded-xl px-3 py-1.5 focus:outline-none">
+                    <option value="ALL">ทุกห้อง</option>
+                </select>
+            </div>
+
+            <!-- History List -->
+            <div id="historyListContainer" class="space-y-3"></div>
+
+            <!-- Danger Zone -->
+            <div class="pt-4 pb-6 text-center">
+                <button type="button" id="clearAllDataBtn" class="text-xs font-semibold text-red-600 bg-red-50 px-4 py-2.5 rounded-full active:bg-red-100">
+                    ล้างประวัติทั้งหมดในเครื่อง
+                </button>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Bottom iOS Navigation Bar -->
+    <nav class="ios-tab-bar fixed bottom-0 left-0 right-0 z-40">
+        <div class="max-w-lg mx-auto grid grid-cols-3 pt-2 px-2">
+            <button type="button" data-tab="record" class="nav-btn active flex flex-col items-center justify-center gap-1 py-1 text-blue-600">
+                <i data-lucide="plus-circle" class="w-6 h-6"></i>
+                <span class="text-[11px] font-bold">บันทึกค่า</span>
+            </button>
+            <button type="button" data-tab="stats" class="nav-btn flex flex-col items-center justify-center gap-1 py-1 text-gray-400">
+                <i data-lucide="bar-chart-2" class="w-6 h-6"></i>
+                <span class="text-[11px] font-semibold">สถิติ & กราฟ</span>
+            </button>
+            <button type="button" data-tab="history" class="nav-btn flex flex-col items-center justify-center gap-1 py-1 text-gray-400">
+                <i data-lucide="history" class="w-6 h-6"></i>
+                <span class="text-[11px] font-semibold">ประวัติ & ส่งออก</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- Custom Confirmation Modal -->
+    <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-xs w-full p-5 shadow-2xl space-y-4 text-center">
+            <div class="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto">
+                <i data-lucide="alert-circle" class="w-6 h-6"></i>
+            </div>
+            <div>
+                <h3 id="confirmTitle" class="text-base font-bold text-gray-900">ยืนยันการดำเนินการ?</h3>
+                <p id="confirmMessage" class="text-xs text-gray-500 mt-1">การดำเนินการนี้ไม่สามารถย้อนกลับได้</p>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5 pt-1">
+                <button type="button" id="confirmCancelBtn" class="bg-gray-100 text-gray-700 font-bold text-sm py-3 rounded-2xl active:bg-gray-200">
+                    ยกเลิก
+                </button>
+                <button type="button" id="confirmOkBtn" class="bg-red-600 text-white font-bold text-sm py-3 rounded-2xl active:bg-red-700">
+                    ยืนยัน
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // 1. STATE & CONSTANTS
+        // =========================================================================
+        const STORAGE_KEY_RECORDS = 'airtrack_pro_records_v2';
+        const STORAGE_KEY_ROOMS = 'airtrack_pro_rooms_v2';
+        const DEFAULT_ROOMS = [
+            'ห้องนอนใหญ่',
+            'ห้องทำงาน',
+            'ห้องนั่งเล่น',
+            'ใต้ฝ้า / ช่องเซอร์วิส'
+        ];
+
+        const METRIC_CONFIG = {
+            humidity: {
+                shortLabel: 'ความชื้น',
+                label: 'ความชื้นสัมพัทธ์ (%RH)',
+                unit: '%RH',
+                decimals: 1,
+                color: '#007AFF',
+                bg: 'rgba(0, 122, 255, 0.14)',
+                standardSummary: 'เกณฑ์มาตรฐาน: 40% – 60% RH',
+                contextDesc: 'ความชื้นสัมพัทธ์เป็นปัจจัยหลักของการเกิดเชื้อราและกลิ่นอับใต้ฝ้า หากสูงเกิน 60% RH สปอร์เชื้อราจะเริ่มเติบโตได้เร็ว แต่หากต่ำกว่า 40% RH อากาศจะแห้งเกินไปจนระคายเคืองทางเดินหายใจ',
+                thresholds: [
+                    { value: 60, label: 'เกณฑ์เสี่ยงเชื้อรา (60% RH)', color: '#EF4444', dash: [6, 4] },
+                    { value: 40, label: 'เกณฑ์อากาศแห้ง (40% RH)', color: '#0EA5E9', dash: [4, 4] }
+                ],
+                evaluate: (latest, max, min) => {
+                    if (latest > 60) {
+                        return {
+                            level: 'danger',
+                            badge: 'เสี่ยงเชื้อราสูง',
+                            title: `ความชื้นล่าสุด ${latest}% RH สูงเกินเกณฑ์มาตรฐาน (> 60%)`,
+                            advice: 'ความชื้นอยู่ในระดับที่สปอร์เชื้อราเติบโตได้ แนะนำให้เปิดแอร์โหมด Dry, ใช้เครื่องลดความชื้น หรือเปิดช่องเซอร์วิส/พัดลมระบายอากาศทันที'
+                        };
+                    }
+                    if (max > 60) {
+                        return {
+                            level: 'warning',
+                            badge: 'เคยสูงเกินเกณฑ์',
+                            title: `ค่าล่าสุด ${latest}% RH ปกติ แต่เคยพุ่งสูงสุดถึง ${max}% RH`,
+                            advice: 'ช่วงที่ความชื้นเกิน 60% อาจทำให้เกิดความชื้นสะสมใต้ฝ้า ควรเปิดระบายอากาศช่วงที่ความชื้นภายนอกต่ำหรือตั้งเวลาเปิดโหมดลดความชื้น'
+                        };
+                    }
+                    if (latest < 40) {
+                        return {
+                            level: 'warning',
+                            badge: 'อากาศแห้ง',
+                            title: `ความชื้นล่าสุด ${latest}% RH ต่ำกว่าเกณฑ์สบาย (< 40%)`,
+                            advice: 'อากาศในห้องค่อนข้างแห้ง (มักเกิดจากการเปิดแอร์ต่อเนื่อง) อาจทำให้ผิวแห้งหรือระคายเคืองคอ แต่ปลอดภัยจากเชื้อรา'
+                        };
+                    }
+                    return {
+                        level: 'safe',
+                        badge: 'ปลอดภัยจากเชื้อรา',
+                        title: `ความชื้นล่าสุด ${latest}% RH อยู่ในเกณฑ์มาตรฐาน (40–60%)`,
+                        advice: 'ระดับความชื้นเหมาะสมมาก ช่วยยับยั้งการเติบโตของเชื้อราใต้ฝ้าและให้ความรู้สึกสบายตัว'
+                    };
+                }
+            },
+            co2: {
+                shortLabel: 'CO2',
+                label: 'ก๊าซคาร์บอนไดออกไซด์ (CO2)',
+                unit: 'ppm',
+                decimals: 0,
+                color: '#10B981',
+                bg: 'rgba(16, 185, 129, 0.14)',
+                standardSummary: 'เกณฑ์มาตรฐาน: ≤ 1,000 ppm (เตือนภัย > 1,400)',
+                contextDesc: 'ค่า CO2 บ่งบอกประสิทธิภาพการหมุนเวียนอากาศในห้องปิด ระดับปกติไม่ควรเกิน 1,000 ppm หากสะสมเกินระดับนี้จะทำให้ง่วงซึม อ่อนเพลีย และสมาธิลดลง',
+                thresholds: [
+                    { value: 1400, label: 'ระดับเตือนภัย (1,400 ppm)', color: '#EF4444', dash: [6, 4] },
+                    { value: 1000, label: 'เกณฑ์มาตรฐาน (1,000 ppm)', color: '#F59E0B', dash: [5, 4] }
+                ],
+                evaluate: (latest, max) => {
+                    if (latest > 1400) {
+                        return {
+                            level: 'danger',
+                            badge: 'อากาศอับระดับเตือนภัย',
+                            title: `ค่า CO2 ล่าสุด ${latest} ppm สูงมาก (> 1,400 ppm)`,
+                            advice: 'อากาศในห้องขาดการถ่ายเทอย่างหนัก ทำให้เวียนหัวหรือง่วงซึมได้ง่าย รีบเปิดประตู/หน้าต่าง หรือเปิดพัดลมดูดอากาศเพื่อเติมออกซิเจนทันที'
+                        };
+                    }
+                    if (latest > 1000) {
+                        return {
+                            level: 'warning',
+                            badge: 'เริ่มอับเกินเกณฑ์',
+                            title: `ค่า CO2 ล่าสุด ${latest} ppm เกินเกณฑ์มาตรฐาน (> 1,000 ppm)`,
+                            advice: 'อากาศเริ่มสะสมคาร์บอนไดออกไซด์จากการปิดห้องเปิดแอร์ แนะนำให้แง้มหน้าต่างระบายอากาศประมาณ 10–15 นาที'
+                        };
+                    }
+                    if (max > 1000) {
+                        return {
+                            level: 'warning',
+                            badge: 'เคยเกิน 1,000 ppm',
+                            title: `ค่า CO2 ล่าสุด ${latest} ppm ปกติ แต่เคยสะสมสูงสุด ${max} ppm`,
+                            advice: 'มีการสะสมของ CO2 เกินเกณฑ์ในบางช่วงเวลา ควรเปิดพัดลมระบายอากาศเป็นระยะเมื่อมีคนอยู่ในห้องต่อเนื่อง'
+                        };
+                    }
+                    return {
+                        level: 'safe',
+                        badge: 'อากาศถ่ายเทดี',
+                        title: `ค่า CO2 ล่าสุด ${latest} ppm ผ่านเกณฑ์มาตรฐาน (≤ 1,000 ppm)`,
+                        advice: 'การหมุนเวียนอากาศในห้องอยู่ในเกณฑ์ดี สดชื่น ไม่ทำให้ง่วงซึม'
+                    };
+                }
+            },
+            pm25: {
+                shortLabel: 'PM2.5',
+                label: 'ฝุ่นละออง PM2.5',
+                unit: 'µg/m³',
+                decimals: 1,
+                color: '#F59E0B',
+                bg: 'rgba(245, 158, 11, 0.14)',
+                standardSummary: 'เกณฑ์ WHO ≤ 15 / มาตรฐานไทย ≤ 37.5 µg/m³',
+                contextDesc: 'ฝุ่นละอองขนาดเล็กกว่า 2.5 ไมครอน รวมถึงสปอร์เชื้อราขนาดเล็กที่ฟุ้งในอากาศ สามารถเข้าสู่ระบบทางเดินหายใจและกระแสเลือดได้ ควรเปิดเครื่องฟอกอากาศไส้กรอง HEPA',
+                thresholds: [
+                    { value: 37.5, label: 'มาตรฐานไทย 24 ชม. (37.5 µg/m³)', color: '#EF4444', dash: [6, 4] },
+                    { value: 15, label: 'เกณฑ์ปลอดภัย WHO (15 µg/m³)', color: '#F59E0B', dash: [4, 4] }
+                ],
+                evaluate: (latest, max) => {
+                    if (latest > 37.5) {
+                        return {
+                            level: 'danger',
+                            badge: 'ฝุ่นเกินมาตรฐานไทย',
+                            title: `ค่า PM2.5 ล่าสุด ${latest} µg/m³ เกินเกณฑ์มาตรฐาน (> 37.5)`,
+                            advice: 'ระดับฝุ่นเริ่มมีผลกระทบต่อสุขภาพ รีบปิดช่องลมภายนอกและเปิดเครื่องฟอกอากาศ (HEPA) ระดับแรงสุดทันที'
+                        };
+                    }
+                    if (latest > 15) {
+                        return {
+                            level: 'warning',
+                            badge: 'เกินเกณฑ์ WHO',
+                            title: `ค่า PM2.5 ล่าสุด ${latest} µg/m³ สูงกว่าเกณฑ์แนะนำ WHO (> 15)`,
+                            advice: 'อยู่ในเกณฑ์ปานกลางตามมาตรฐานไทย แต่เกินค่าแนะนำขององค์การอนามัยโลก แนะนำให้เปิดเครื่องฟอกอากาศต่อเนื่อง'
+                        };
+                    }
+                    if (max > 37.5) {
+                        return {
+                            level: 'warning',
+                            badge: 'เคยพุ่งเกินเกณฑ์',
+                            title: `ค่า PM2.5 ล่าสุด ${latest} µg/m³ สะอาดดี แต่เคยสูงสุด ${max} µg/m³`,
+                            advice: 'ระบบกรองอากาศลดฝุ่นลงได้แล้ว ควรเช็กซีลขอบประตู/หน้าต่างเพื่อป้องกันฝุ่นเล็ดลอดเข้ามาซ้ำ'
+                        };
+                    }
+                    return {
+                        level: 'safe',
+                        badge: 'อากาศสะอาดดีมาก',
+                        title: `ค่า PM2.5 ล่าสุด ${latest} µg/m³ ผ่านเกณฑ์ปลอดภัย WHO (≤ 15)`,
+                        advice: 'ปริมาณฝุ่นขนาดเล็กและสปอร์ลอยในอากาศอยู่ในเกณฑ์ปลอดภัยมาก'
+                    };
+                }
+            },
+            pm10: {
+                shortLabel: 'PM10',
+                label: 'ฝุ่นละออง PM10',
+                unit: 'µg/m³',
+                decimals: 1,
+                color: '#EA580C',
+                bg: 'rgba(234, 88, 12, 0.14)',
+                standardSummary: 'เกณฑ์ WHO ≤ 45 / มาตรฐานไทย ≤ 120 µg/m³',
+                contextDesc: 'ฝุ่นละอองขนาดไม่เกิน 10 ไมครอน เช่น ฝุ่นบ้าน ละอองเกสร และเศษสปอร์เชื้อราขนาดใหญ่ ซึ่งสะสมตามพื้นผิวและแผ่นกรองแอร์',
+                thresholds: [
+                    { value: 120, label: 'มาตรฐานไทย (120 µg/m³)', color: '#EF4444', dash: [6, 4] },
+                    { value: 45, label: 'เกณฑ์ปลอดภัย WHO (45 µg/m³)', color: '#F59E0B', dash: [4, 4] }
+                ],
+                evaluate: (latest, max) => {
+                    if (latest > 120) {
+                        return {
+                            level: 'danger',
+                            badge: 'ฝุ่นหยาบสูงเกินเกณฑ์',
+                            title: `ค่า PM10 ล่าสุด ${latest} µg/m³ เกินมาตรฐานไทย (> 120)`,
+                            advice: 'พบฝุ่นละอองขนาดใหญ่หนาแน่น ควรดูดฝุ่นทำความสะอาดห้อง ล้างฟิลเตอร์แอร์ และเปิดเครื่องฟอกอากาศ'
+                        };
+                    }
+                    if (latest > 45 || max > 45) {
+                        return {
+                            level: 'warning',
+                            badge: 'เกินเกณฑ์ WHO',
+                            title: `ค่า PM10 ล่าสุด ${latest} µg/m³ (สูงสุด ${max} µg/m³)`,
+                            advice: 'สูงกว่าเกณฑ์แนะนำของ WHO (45 µg/m³) แนะนำให้เช็ดถูพื้นผิวด้วยผ้าชุบน้ำหมาดและเปิดเครื่องฟอกอากาศ'
+                        };
+                    }
+                    return {
+                        level: 'safe',
+                        badge: 'ผ่านเกณฑ์มาตรฐาน',
+                        title: `ค่า PM10 ล่าสุด ${latest} µg/m³ อยู่ในเกณฑ์ปลอดภัย WHO (≤ 45)`,
+                        advice: 'ปริมาณฝุ่นละอองขนาดใหญ่ในห้องอยู่ในระดับต่ำและปลอดภัย'
+                    };
+                }
+            },
+            tvoc: {
+                shortLabel: 'TVOC',
+                label: 'สารอินทรีย์ระเหยง่าย (TVOC)',
+                unit: 'mg/m³',
+                decimals: 3,
+                color: '#9333EA',
+                bg: 'rgba(147, 51, 234, 0.14)',
+                standardSummary: 'เกณฑ์มาตรฐานอาคาร: ≤ 0.50 mg/m³',
+                contextDesc: 'TVOC วัดปริมาณก๊าซและไอระเหยเคมีรวมถึงก๊าซกลิ่นอับจากเชื้อรา (mVOCs) สีทาบ้าน น้ำยาทำความสะอาด และน้ำหอม ซึ่งไส้กรอง HEPA ทั่วไปกรองไม่ได้ ต้องใช้ไส้กรองคาร์บอนหรือระบายอากาศ',
+                thresholds: [
+                    { value: 0.50, label: 'เกณฑ์มาตรฐาน (0.50 mg/m³)', color: '#EF4444', dash: [6, 4] }
+                ],
+                evaluate: (latest, max) => {
+                    if (latest > 0.50) {
+                        return {
+                            level: 'danger',
+                            badge: 'สารระเหย/กลิ่นอับเกินเกณฑ์',
+                            title: `ค่า TVOC ล่าสุด ${latest} mg/m³ สูงเกินมาตรฐาน (> 0.50)`,
+                            advice: 'ตรวจพบไอระเหยเคมีหรือกลิ่นอับจากเชื้อรา (mVOCs) สะสมสูง แนะนำให้เปิดพัดลมระบายอากาศออกนอกห้อง และใช้เครื่องฟอกที่มีไส้กรอง Activated Carbon'
+                        };
+                    }
+                    if (max > 0.50) {
+                        return {
+                            level: 'warning',
+                            badge: 'เคยพุ่งเกิน 0.50',
+                            title: `ค่า TVOC ล่าสุด ${latest} mg/m³ ปกติ แต่เคยสูงสุด ${max} mg/m³`,
+                            advice: 'เคยมีช่วงที่สารระเหยหรือกลิ่นอับพุ่งสูง (อาจเกิดจากการฉีดสเปรย์ น้ำยา หรือกลิ่นอับใต้ฝ้าสะสม) ควรหมั่นระบายอากาศสม่ำเสมอ'
+                        };
+                    }
+                    return {
+                        level: 'safe',
+                        badge: 'กลิ่นและสารระเหยปกติ',
+                        title: `ค่า TVOC ล่าสุด ${latest} mg/m³ ผ่านเกณฑ์มาตรฐาน (≤ 0.50)`,
+                        advice: 'ระดับสารระเหยและกลิ่นอับในอากาศอยู่ในเกณฑ์ปลอดภัย ไม่พบการสะสมผิดปกติ'
+                    };
+                }
+            },
+            hcho: {
+                shortLabel: 'HCHO',
+                label: 'ฟอร์มาลดีไฮด์ (HCHO)',
+                unit: 'mg/m³',
+                decimals: 3,
+                color: '#EC4899',
+                bg: 'rgba(236, 72, 153, 0.14)',
+                standardSummary: 'เกณฑ์มาตรฐาน WHO: ≤ 0.08 mg/m³',
+                contextDesc: 'ฟอร์มาลดีไฮด์เป็นก๊าซไม่มีสีกลิ่นฉุนที่ระเหยจากเฟอร์นิเจอร์ไม้อัด กาว แล็กเกอร์ และวัสดุก่อสร้างใหม่ หากเกิน 0.08 mg/m³ จะระคายเคืองตา จมูก และลำคอ',
+                thresholds: [
+                    { value: 0.08, label: 'เกณฑ์มาตรฐาน WHO (0.08 mg/m³)', color: '#EF4444', dash: [6, 4] }
+                ],
+                evaluate: (latest, max) => {
+                    if (latest > 0.08) {
+                        return {
+                            level: 'danger',
+                            badge: 'HCHO เกินมาตรฐาน WHO',
+                            title: `ค่า HCHO ล่าสุด ${latest} mg/m³ สูงเกินเกณฑ์ (> 0.08)`,
+                            advice: 'พบก๊าซฟอร์มาลดีไฮด์เกินเกณฑ์ปลอดภัย แนะนำให้เปิดหน้าต่างระบายอากาศต่อเนื่องและใช้เครื่องฟอกอากาศที่มีคาร์บอนกำจัดสารเคมี'
+                        };
+                    }
+                    if (max > 0.08) {
+                        return {
+                            level: 'warning',
+                            badge: 'เคยเกิน 0.08 mg/m³',
+                            title: `ค่า HCHO ล่าสุด ${latest} mg/m³ ปกติ แต่เคยสูงสุด ${max} mg/m³`,
+                            advice: 'หากเพิ่งซื้อเฟอร์นิเจอร์ใหม่หรือทาสีห้อง ควรเปิดระบายอากาศช่วงกลางวันอย่างต่อเนื่องเพื่อเร่งการคายก๊าซ'
+                        };
+                    }
+                    return {
+                        level: 'safe',
+                        badge: 'ปลอดภัยตามเกณฑ์ WHO',
+                        title: `ค่า HCHO ล่าสุด ${latest} mg/m³ ผ่านเกณฑ์มาตรฐาน (≤ 0.08)`,
+                        advice: 'ระดับฟอร์มาลดีไฮด์อยู่ในเกณฑ์ปลอดภัยต่อการอยู่อาศัย'
+                    };
+                }
+            },
+            temp: {
+                shortLabel: 'อุณหภูมิ',
+                label: 'อุณหภูมิ (°C)',
+                unit: '°C',
+                decimals: 1,
+                color: '#EF4444',
+                bg: 'rgba(239, 68, 68, 0.14)',
+                standardSummary: 'ช่วงอุณหภูมิสบายมาตรฐาน: 23.0°C – 26.0°C',
+                contextDesc: 'อุณหภูมิห้องที่เหมาะสมสำหรับการพักผ่อนและประหยัดพลังงานอยู่ที่ 23–26°C หากพื้นที่ใต้ฝ้าร้อนอบอ้าว (เช่น > 30°C) ร่วมกับความชื้นสูง จะเร่งปฏิกิริยาการเติบโตของเชื้อรา',
+                thresholds: [
+                    { value: 26, label: 'ขอบบนช่วงสบาย (26°C)', color: '#F59E0B', dash: [5, 4] },
+                    { value: 23, label: 'ขอบล่างช่วงสบาย (23°C)', color: '#0EA5E9', dash: [5, 4] }
+                ],
+                evaluate: (latest) => {
+                    if (latest > 28) {
+                        return {
+                            level: 'danger',
+                            badge: 'อุณหภูมิสูง/อบอ้าว',
+                            title: `อุณหภูมิล่าสุด ${latest}°C สูงกว่าช่วงสบาย (> 26°C)`,
+                            advice: 'อากาศค่อนข้างร้อนอบอ้าว หากเป็นพื้นที่ใต้ฝ้าควรเพิ่มช่องระบายความร้อนเพื่อลดความอับสะสม'
+                        };
+                    }
+                    if (latest > 26) {
+                        return {
+                            level: 'warning',
+                            badge: 'อุ่นกว่าเกณฑ์สบาย',
+                            title: `อุณหภูมิล่าสุด ${latest}°C สูงกว่าช่วงสบายเล็กน้อย (> 26°C)`,
+                            advice: 'สูงกว่าช่วง 23–26°C เล็กน้อย สามารถเปิดพัดลมช่วยหมุนเวียนอากาศเพื่อเพิ่มความสบายตัวได้'
+                        };
+                    }
+                    if (latest < 23) {
+                        return {
+                            level: 'warning',
+                            badge: 'เย็นกว่าเกณฑ์สบาย',
+                            title: `อุณหภูมิล่าสุด ${latest}°C ต่ำกว่าช่วงสบาย (< 23°C)`,
+                            advice: 'อุณหภูมิค่อนข้างเย็น แนะนำให้ปรับแอร์มาที่ 25°C เพื่อประหยัดไฟและป้องกันอากาศแห้งเกินไป'
+                        };
+                    }
+                    return {
+                        level: 'safe',
+                        badge: 'อุณหภูมิสบายมาตรฐาน',
+                        title: `อุณหภูมิล่าสุด ${latest}°C อยู่ในช่วงสบาย (23–26°C)`,
+                        advice: 'อุณหภูมิเหมาะสมต่อการพักผ่อนและการทำงาน'
+                    };
+                }
+            },
+            aqi: {
+                shortLabel: 'AQI',
+                label: 'ดัชนีคุณภาพอากาศ (AQI)',
+                unit: 'AQI',
+                decimals: 0,
+                color: '#0D9488',
+                bg: 'rgba(13, 148, 136, 0.14)',
+                standardSummary: 'เกณฑ์ดีมาก ≤ 50 / ปานกลาง ≤ 100 AQI',
+                contextDesc: 'ดัชนีคุณภาพอากาศภาพรวม (Air Quality Index) คำนวณจากความเข้มข้นของมลพิษหลักในอากาศ ค่า ≤ 50 คือคุณภาพอากาศดีมาก และไม่ควรเกิน 100 AQI',
+                thresholds: [
+                    { value: 100, label: 'เกณฑ์ปานกลาง (100 AQI)', color: '#EF4444', dash: [6, 4] },
+                    { value: 50, label: 'เกณฑ์ดีมาก (50 AQI)', color: '#10B981', dash: [4, 4] }
+                ],
+                evaluate: (latest, max) => {
+                    if (latest > 100) {
+                        return {
+                            level: 'danger',
+                            badge: 'คุณภาพอากาศเริ่มแย่',
+                            title: `ดัชนี AQI ล่าสุด ${latest} สูงเกินเกณฑ์มาตรฐาน (> 100)`,
+                            advice: 'คุณภาพอากาศโดยรวมอยู่ในระดับเริ่มมีผลกระทบต่อสุขภาพ ควรเปิดเครื่องฟอกอากาศและลดการเปิดรับอากาศจากภายนอก'
+                        };
+                    }
+                    if (latest > 50 || max > 50) {
+                        return {
+                            level: 'warning',
+                            badge: 'คุณภาพอากาศปานกลาง',
+                            title: `ดัชนี AQI ล่าสุด ${latest} (สูงสุด ${max} AQI)`,
+                            advice: 'อยู่ในระดับปานกลาง (51–100) ผู้ที่แพ้ง่ายควรเปิดเครื่องฟอกอากาศต่อเนื่องเพื่อดึงค่าให้ต่ำกว่า 50'
+                        };
+                    }
+                    return {
+                        level: 'safe',
+                        badge: 'คุณภาพอากาศดีมาก',
+                        title: `ดัชนี AQI ล่าสุด ${latest} อยู่ในเกณฑ์ดีมาก (≤ 50)`,
+                        advice: 'คุณภาพอากาศโดยรวมสะอาดและปลอดภัยมาก'
+                    };
+                }
+            }
+        };
+
+        // Custom Chart.js Plugin to Draw Horizontal Standard Reference Lines & Labels
+        const standardThresholdPlugin = {
+            id: 'standardThresholdLines',
+            afterDatasetsDraw(chart, args, pluginOptions) {
+                const thresholds = pluginOptions?.thresholds;
+                if (!Array.isArray(thresholds) || thresholds.length === 0) return;
+
+                const { ctx, chartArea: { left, right, top, bottom }, scales: { y } } = chart;
+                if (!y) return;
+
+                ctx.save();
+                thresholds.forEach((t) => {
+                    const yPos = y.getPixelForValue(t.value);
+                    if (yPos < top - 4 || yPos > bottom + 4) return;
+
+                    // Draw dashed threshold line
+                    ctx.beginPath();
+                    ctx.setLineDash(t.dash || [6, 4]);
+                    ctx.lineWidth = 1.6;
+                    ctx.strokeStyle = t.color || '#EF4444';
+                    ctx.moveTo(left, yPos);
+                    ctx.lineTo(right, yPos);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+
+                    // Draw pill label badge on the right side of the line
+                    const text = t.label;
+                    ctx.font = '600 10px Prompt, Inter, sans-serif';
+                    const textWidth = ctx.measureText(text).width;
+                    const padX = 6;
+                    const boxH = 16;
+                    const boxW = textWidth + padX * 2;
+                    const boxX = right - boxW - 4;
+                    let boxY = yPos - boxH - 3;
+                    if (boxY < top + 2) boxY = yPos + 3; // Flip below line if too close to top
+
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+                    ctx.strokeStyle = t.color || '#EF4444';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    if (ctx.roundRect) {
+                        ctx.roundRect(boxX, boxY, boxW, boxH, 5);
+                    } else {
+                        ctx.rect(boxX, boxY, boxW, boxH);
+                    }
+                    ctx.fill();
+                    ctx.stroke();
+
+                    ctx.fillStyle = t.color || '#EF4444';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(text, boxX + padX, boxY + boxH / 2 + 0.5);
+                });
+                ctx.restore();
+            }
+        };
+
+        let state = {
+            rooms: [],
+            records: [],
+            selectedRoom: 'ห้องนอนใหญ่',
+            statsFilterRoom: 'ALL',
+            statsMetric: 'humidity',
+            currentImageBase64: null,
+            currentThumbnail: null,
+            currentExifTimestamp: null,
+            chartInstance: null
+        };
+
+        // =========================================================================
+        // 7. ANALYTICS, CHARTS & DYNAMIC METRIC ALERTS
+        // =========================================================================
+        function renderStatsTab() {
+            // 1. Render Room Filter Pills
+            const filterContainer = document.getElementById('statsRoomFilter');
+            filterContainer.innerHTML = '';
+            const allRooms = ['ALL', ...new Set([...state.rooms, ...state.records.map(r => r.room)])];
+
+            allRooms.forEach(room => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                const active = state.statsFilterRoom === room;
+                btn.className = `px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
+                    active ? 'bg-gray-900 text-white shadow-xs' : 'bg-white text-gray-600 border border-gray-200'
+                }`;
+                btn.textContent = room === 'ALL' ? 'ทุกห้องรวมกัน' : room;
+                btn.onclick = () => {
+                    state.statsFilterRoom = room;
+                    renderStatsTab();
+                };
+                filterContainer.appendChild(btn);
+            });
+
+            // 2. Render Quick Metric Switcher Pills & Sync Dropdown
+            const metricKey = state.statsMetric;
+            const meta = METRIC_CONFIG[metricKey] || METRIC_CONFIG.humidity;
+            document.getElementById('statsMetricSelect').value = metricKey;
+
+            const metricPillsContainer = document.getElementById('statsMetricPills');
+            metricPillsContainer.innerHTML = '';
+            Object.entries(METRIC_CONFIG).forEach(([key, cfg]) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                const isActive = key === metricKey;
+                btn.className = `px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${
+                    isActive
+                    ? 'text-white shadow-xs border-transparent'
+                    : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                }`;
+                if (isActive) {
+                    btn.style.backgroundColor = cfg.color;
+                }
+                btn.textContent = cfg.shortLabel;
+                btn.onclick = () => {
+                    state.statsMetric = key;
+                    renderStatsTab();
+                };
+                metricPillsContainer.appendChild(btn);
+            });
+
+            // 3. Filter records for active room & active metric
+            const filtered = state.records
+                .filter(r => state.statsFilterRoom === 'ALL' || r.room === state.statsFilterRoom)
+                .filter(r => r[metricKey] !== null && r[metricKey] !== undefined && !isNaN(r[metricKey]))
+                .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+
+            document.getElementById('statUnit1').textContent = meta.unit;
+            document.getElementById('statUnit2').textContent = meta.unit;
+            document.getElementById('chartHeadingTitle').textContent = `กราฟแนวโน้ม${meta.shortLabel}`;
+
+            const dec = meta.decimals;
+            let latestVal = null;
+            let maxVal = null;
+            let minVal = null;
+            let latestRoomName = state.statsFilterRoom === 'ALL' ? 'ทุกห้อง' : state.statsFilterRoom;
+
+            if (filtered.length > 0) {
+                const latestRec = filtered[filtered.length - 1];
+                const vals = filtered.map(r => Number(r[metricKey]));
+                const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+                minVal = Math.min(...vals);
+                maxVal = Math.max(...vals);
+                latestVal = Number(latestRec[metricKey]);
+                latestRoomName = latestRec.room;
+
+                document.getElementById('statLatest').textContent = latestVal.toFixed(dec);
+                document.getElementById('statLatestTime').textContent = `${latestRec.room} • ${formatThaiDate(latestRec.timestamp)}`;
+                document.getElementById('statAvg').textContent = avg.toFixed(dec);
+                document.getElementById('statMinMax').textContent = `ต่ำสุด ${minVal.toFixed(dec)} / สูงสุด ${maxVal.toFixed(dec)}`;
+            } else {
+                document.getElementById('statLatest').textContent = '-';
+                document.getElementById('statLatestTime').textContent = 'ยังไม่มีข้อมูลในหมวดนี้';
+                document.getElementById('statAvg').textContent = '-';
+                document.getElementById('statMinMax').textContent = 'ต่ำสุด - / สูงสุด -';
+            }
+
+            // 4. Update Dynamic Top Alert & Standard Explanation Card
+            updateDynamicTopAlert(meta, filtered.length > 0, latestVal, maxVal, minVal, latestRoomName);
+
+            // 5. Render Threshold Legend & Chart
+            renderThresholdLegend(meta);
+            renderAirChart(filtered, metricKey, meta);
+            renderRoomComparison();
+        }
+
+        function updateDynamicTopAlert(meta, hasData, latestVal, maxVal, minVal, roomName) {
+            const card = document.getElementById('dynamicTopAlertCard');
+            const iconBg = document.getElementById('dynamicAlertIconBg');
+            const icon = document.getElementById('dynamicAlertIcon');
+            const badge = document.getElementById('dynamicAlertBadge');
+            const stdTag = document.getElementById('dynamicStandardTag');
+            const title = document.getElementById('dynamicAlertTitle');
+            const advice = document.getElementById('dynamicAlertAdvice');
+            const stdDesc = document.getElementById('metricStandardDesc');
+
+            stdTag.textContent = meta.standardSummary;
+            stdDesc.textContent = meta.contextDesc;
+
+            if (!hasData) {
+                card.className = 'rounded-3xl p-4 border border-blue-200 bg-blue-50/70 shadow-xs transition-all space-y-3';
+                iconBg.className = 'w-10 h-10 rounded-2xl bg-blue-500 text-white flex items-center justify-center shrink-0 mt-0.5';
+                icon.setAttribute('data-lucide', 'info');
+                badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800';
+                badge.textContent = 'ยังไม่มีข้อมูล';
+                title.className = 'text-sm font-bold text-blue-950 mt-1 leading-snug';
+                title.textContent = `ยังไม่มีบันทึกค่า "${meta.label}" ในส่วนที่เลือก`;
+                advice.className = 'text-xs text-blue-900 mt-1 leading-relaxed';
+                advice.textContent = 'บันทึกค่าจากหน้าจอเครื่องวัดในแท็บ "บันทึกค่า" หรือกดโหลดข้อมูลตัวอย่างเพื่อดูการวิเคราะห์เทียบเกณฑ์มาตรฐาน';
+                lucide.createIcons();
+                return;
+            }
+
+            const dec = meta.decimals;
+            const result = meta.evaluate(
+                Number(latestVal.toFixed(dec)),
+                Number(maxVal.toFixed(dec)),
+                Number(minVal.toFixed(dec))
+            );
+
+            badge.textContent = `${result.badge} • ${roomName}`;
+            title.textContent = result.title;
+            advice.textContent = result.advice;
+
+            if (result.level === 'danger') {
+                card.className = 'rounded-3xl p-4 border border-red-200 bg-red-50 shadow-xs transition-all space-y-3';
+                iconBg.className = 'w-10 h-10 rounded-2xl bg-red-500 text-white flex items-center justify-center shrink-0 mt-0.5';
+                icon.setAttribute('data-lucide', 'alert-triangle');
+                badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-200/80 text-red-900';
+                title.className = 'text-sm font-bold text-red-950 mt-1 leading-snug';
+                advice.className = 'text-xs text-red-900 mt-1 leading-relaxed';
+            } else if (result.level === 'warning') {
+                card.className = 'rounded-3xl p-4 border border-amber-200 bg-amber-50 shadow-xs transition-all space-y-3';
+                iconBg.className = 'w-10 h-10 rounded-2xl bg-amber-500 text-white flex items-center justify-center shrink-0 mt-0.5';
+                icon.setAttribute('data-lucide', 'alert-circle');
+                badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900';
+                title.className = 'text-sm font-bold text-amber-950 mt-1 leading-snug';
+                advice.className = 'text-xs text-amber-900 mt-1 leading-relaxed';
+            } else {
+                card.className = 'rounded-3xl p-4 border border-emerald-200 bg-emerald-50/90 shadow-xs transition-all space-y-3';
+                iconBg.className = 'w-10 h-10 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shrink-0 mt-0.5';
+                icon.setAttribute('data-lucide', 'shield-check');
+                badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-200/80 text-emerald-900';
+                title.className = 'text-sm font-bold text-emerald-950 mt-1 leading-snug';
+                advice.className = 'text-xs text-emerald-900 mt-1 leading-relaxed';
+            }
+
+            lucide.createIcons();
+        }
+
+        function renderThresholdLegend(meta) {
+            const container = document.getElementById('chartThresholdLegend');
+            if (!meta.thresholds || meta.thresholds.length === 0) {
+                container.innerHTML = '';
+                return;
+            }
+            const itemsHtml = meta.thresholds.map(t => `
+                <span class="inline-flex items-center gap-1.5 font-semibold text-gray-700 bg-white px-2 py-0.5 rounded-lg border border-gray-200/80">
+                    <span class="w-3.5 h-0.5 inline-block border-t-2 border-dashed" style="border-color: ${t.color}"></span>
+                    ${t.label}
+                </span>
+            `).join('');
+            container.innerHTML = `<span class="text-gray-500 font-bold mr-0.5">เส้นมาตรฐาน:</span> ${itemsHtml}`;
+        }
+
+        function renderAirChart(records, metricKey, meta) {
+            const canvas = document.getElementById('airChart');
+            const emptyOverlay = document.getElementById('emptyChartOverlay');
+
+            if (records.length === 0) {
+                emptyOverlay.classList.remove('hidden');
+                if (state.chartInstance) {
+                    state.chartInstance.destroy();
+                    state.chartInstance = null;
+                }
+                return;
+            }
+
+            emptyOverlay.classList.add('hidden');
+            const slice = records.slice(-20);
+            const labels = slice.map(r => {
+                const d = new Date(r.timestamp);
+                const timeStr = d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+                const dateStr = `${d.getDate()}/${d.getMonth() + 1}`;
+                return state.statsFilterRoom === 'ALL' ? `${r.room} (${dateStr})` : `${dateStr} ${timeStr}`;
+            });
+            const values = slice.map(r => r[metricKey]);
+
+            // Calculate suggested Y-axis min/max so standard threshold lines are ALWAYS visible on screen
+            const thresholdVals = (meta.thresholds || []).map(t => t.value);
+            const combinedVals = [...values, ...thresholdVals];
+            const rawMax = Math.max(...combinedVals);
+            const rawMin = Math.min(...combinedVals);
+            const pad = (rawMax - rawMin) * 0.14 || (rawMax * 0.15) || 1;
+            const suggestedMax = rawMax + pad;
+            const suggestedMin = metricKey === 'temp' ? Math.max(0, Math.floor(rawMin - pad)) : 0;
+
+            if (state.chartInstance) state.chartInstance.destroy();
+
+            state.chartInstance = new Chart(canvas.getContext('2d'), {
+                type: state.statsFilterRoom === 'ALL' ? 'bar' : 'line',
+                plugins: [standardThresholdPlugin],
+                data: {
+                    labels,
+                    datasets: [{
+                        label: `${meta.shortLabel} (${meta.unit})`,
+                        data: values,
+                        borderColor: meta.color,
+                        backgroundColor: state.statsFilterRoom === 'ALL' ? meta.color : meta.bg,
+                        borderWidth: 2.5,
+                        borderRadius: 6,
+                        fill: true,
+                        tension: 0.35,
+                        pointRadius: 4.5,
+                        pointBackgroundColor: '#FFFFFF',
+                        pointBorderColor: meta.color,
+                        pointBorderWidth: 2.2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        standardThresholdLines: {
+                            thresholds: meta.thresholds || []
+                        },
+                        tooltip: {
+                            backgroundColor: 'rgba(28, 28, 30, 0.94)',
+                            padding: 10,
+                            cornerRadius: 10,
+                            titleFont: { family: 'Prompt', size: 12 },
+                            bodyFont: { family: 'Prompt', size: 13, weight: 'bold' }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: { font: { family: 'Prompt', size: 10 }, maxRotation: 45, minRotation: 0 }
+                        },
+                        y: {
+                            beginAtZero: metricKey !== 'temp',
+                            suggestedMin,
+                            suggestedMax,
+                            grid: { color: 'rgba(0,0,0,0.05)' },
+                            ticks: { font: { family: 'Inter', size: 11 } }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderRoomComparison() {
+            const container = document.getElementById('roomComparisonList');
+            container.innerHTML = '';
+
+            const uniqueRooms = [...new Set([...state.rooms, ...state.records.map(r => r.room)])];
+            let hasData = false;
+
+            uniqueRooms.forEach(room => {
+                const roomRecs = state.records.filter(r => r.room === room);
+                if (roomRecs.length === 0) return;
+                hasData = true;
+
+                const avgOf = (field, dec) => {
+                    const valid = roomRecs.map(r => r[field]).filter(v => v !== null && v !== undefined && !isNaN(v));
+                    if (valid.length === 0) return '-';
+                    return (valid.reduce((a, b) => a + b, 0) / valid.length).toFixed(dec);
+                };
+
+                const avgHum = avgOf('humidity', 1);
+                const avgCo2 = avgOf('co2', 0);
+                const avgTvoc = avgOf('tvoc', 3);
+                const isHumHigh = avgHum !== '-' && parseFloat(avgHum) > 60;
+
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between p-3 rounded-2xl bg-gray-50 border border-gray-100';
+                row.innerHTML = `
+                    <div>
+                        <div class="flex items-center gap-1.5">
+                            <span class="text-xs font-bold text-gray-900">${room}</span>
+                            <span class="text-[10px] text-gray-400">(${roomRecs.length} ครั้ง)</span>
+                        </div>
+                        <div class="text-[11px] text-gray-500 mt-0.5">
+                            CO2: <strong class="text-gray-700">${avgCo2}</strong> ppm • TVOC: <strong class="text-gray-700">${avgTvoc}</strong>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <span class="inline-block px-2.5 py-1 rounded-xl text-xs font-bold ${
+                            isHumHigh ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'
+                        }">
+                            ${avgHum}% RH
+                        </span>
+                    </div>
+                `;
+                container.appendChild(row);
+            });
+
+            if (!hasData) {
+                container.innerHTML = `<p class="text-xs text-gray-400 text-center py-3">ยังไม่มีข้อมูลเปรียบเทียบรายห้อง</p>`;
+            }
+        }
+
+        // =========================================================================
+        // 8. HISTORY & CSV / JSON EXPORT
+        // =========================================================================
+        function renderHistoryTab() {
+            const select = document.getElementById('historyRoomFilter');
+            const prevVal = select.value;
+            const uniqueRooms = [...new Set([...state.rooms, ...state.records.map(r => r.room)])];
+
+            select.innerHTML = `<option value="ALL">ทุกห้อง (${state.records.length})</option>`;
+            uniqueRooms.forEach(room => {
+                const count = state.records.filter(r => r.room === room).length;
+                const opt = document.createElement('option');
+                opt.value = room;
+                opt.textContent = `${room} (${count})`;
+                select.appendChild(opt);
+            });
+            select.value = uniqueRooms.includes(prevVal) ? prevVal : 'ALL';
+
+            const container = document.getElementById('historyListContainer');
+            container.innerHTML = '';
+
+            const filtered = state.records.filter(r => select.value === 'ALL' || r.room === select.value);
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="bg-white rounded-3xl p-8 text-center border border-gray-100 space-y-2">
+                        <i data-lucide="inbox" class="w-10 h-10 text-gray-300 mx-auto"></i>
+                        <p class="text-sm font-bold text-gray-600">ยังไม่มีประวัติการบันทึก</p>
+                        <p class="text-xs text-gray-400">ถ่ายรูปหน้าจอเครื่องวัดในแท็บ "บันทึกค่า" หรือลองโหลดข้อมูลตัวอย่าง</p>
+                    </div>
+                `;
+                lucide.createIcons();
+                return;
+            }
+
+            filtered.forEach(rec => {
+                const isMoldRisk = rec.humidity !== null && rec.humidity > 60;
+                const card = document.createElement('div');
+                card.className = 'bg-white rounded-3xl p-4 shadow-xs border border-gray-100 space-y-2.5';
+
+                const badges = [];
+                if (rec.humidity !== null) {
+                    badges.push(`<span class="px-2 py-0.5 rounded-lg text-xs font-bold ${isMoldRisk ? 'bg-red-100 text-red-700' : 'bg-blue-50 text-blue-700'}">💧 ${rec.humidity}%</span>`);
+                }
+                if (rec.co2 !== null) {
+                    badges.push(`<span class="px-2 py-0.5 rounded-lg text-xs font-bold ${rec.co2 > 1000 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'}">☁️ CO2 ${rec.co2}</span>`);
+                }
+                if (rec.tvoc !== null) badges.push(`<span class="px-2 py-0.5 rounded-lg text-xs font-medium bg-purple-50 text-purple-700">TVOC: ${rec.tvoc}</span>`);
+                if (rec.pm25 !== null) badges.push(`<span class="px-2 py-0.5 rounded-lg text-xs font-medium bg-gray-100 text-gray-700">PM2.5: ${rec.pm25}</span>`);
+                if (rec.temp !== null) badges.push(`<span class="px-2 py-0.5 rounded-lg text-xs font-medium bg-gray-100 text-gray-700">🌡️ ${rec.temp}°C</span>`);
+                if (rec.hcho !== null) badges.push(`<span class="px-2 py-0.5 rounded-lg text-xs font-medium bg-gray-100 text-gray-700">HCHO: ${rec.hcho}</span>`);
+
+                card.innerHTML = `
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-center gap-2.5">
+                            ${rec.thumbnail
+                                ? `<img src="${rec.thumbnail}" alt="Screen" class="w-11 h-11 rounded-xl object-cover border border-gray-200 shrink-0">`
+                                : `<div class="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0"><i data-lucide="gauge" class="w-5 h-5"></i></div>`
+                            }
+                            <div>
+                                <div class="flex items-center gap-1.5">
+                                    <span class="text-sm font-bold text-gray-900">${rec.room}</span>
+                                    ${isMoldRisk ? `<span class="text-[10px] font-bold bg-red-500 text-white px-1.5 py-0.5 rounded-md">ชื้นสูง</span>` : ''}
+                                </div>
+                                <p class="text-[11px] text-gray-400">${formatThaiDate(rec.timestamp)}</p>
+                            </div>
+                        </div>
+                        <button type="button" onclick="deleteRecord('${rec.id}')" class="p-2 text-gray-400 hover:text-red-500 active:scale-90 transition-all">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                    <div class="flex flex-wrap gap-1.5 pt-0.5">
+                        ${badges.join('')}
+                    </div>
+                    ${rec.note ? `<p class="text-xs text-gray-500 bg-gray-50 px-3 py-1.5 rounded-xl">📝 ${rec.note}</p>` : ''}
+                `;
+                container.appendChild(card);
+            });
+
+            lucide.createIcons();
+        }
+
+        function deleteRecord(id) {
+            showConfirmModal('ลบรายการบันทึกนี้?', 'ข้อมูลรายการนี้จะถูกลบออกจากประวัติ', () => {
+                state.records = state.records.filter(r => r.id !== id);
+                saveToStorage();
+                renderHistoryTab();
+                showToast('ลบรายการเรียบร้อย');
+            });
+        }
+
+        function exportToCSV() {
+            if (state.records.length === 0) {
+                showToast('ยังไม่มีข้อมูลสำหรับส่งออก CSV', 'error');
+                return;
+            }
+
+            // UTF-8 BOM for proper Thai display in Apple Numbers & Excel
+            const BOM = '\uFEFF';
+            const headers = ['วัน-เวลา', 'ห้อง', 'ความชื้น (%RH)', 'CO2 (ppm)', 'อุณหภูมิ (°C)', 'PM2.5 (µg/m³)', 'PM10 (µg/m³)', 'TVOC (mg/m³)', 'HCHO (mg/m³)', 'AQI', 'หมายเหตุ'];
+
+            const rows = state.records.map(r => [
+                `"${formatThaiDate(r.timestamp)}"`,
+                `"${r.room}"`,
+                r.humidity ?? '',
+                r.co2 ?? '',
+                r.temp ?? '',
+                r.pm25 ?? '',
+                r.pm10 ?? '',
+                r.tvoc ?? '',
+                r.hcho ?? '',
+                r.aqi ?? '',
+                `"${(r.note || '').replace(/"/g, '""')}"`
+            ].join(','));
+
+            const csvContent = BOM + [headers.join(','), ...rows].join('\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            downloadBlob(blob, `AirTrack_Report_${new Date().toISOString().slice(0, 10)}.csv`);
+            showToast('ส่งออกไฟล์ CSV เรียบร้อยแล้ว');
+        }
+
+        function exportToJSON() {
+            const backup = {
+                app: 'AirTrack Pro',
+                exportedAt: new Date().toISOString(),
+                rooms: state.rooms,
+                records: state.records
+            };
+            const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+            downloadBlob(blob, `AirTrack_Backup_${new Date().toISOString().slice(0, 10)}.json`);
+            showToast('สำรองข้อมูลไฟล์ JSON เรียบร้อย');
+        }
+
+        function downloadBlob(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function loadDemoData() {
+            const now = Date.now();
+            const hour = 3600 * 1000;
+            const demos = [
+                { id: 'demo_1', room: 'ใต้ฝ้า / ช่องเซอร์วิส', timestamp: new Date(now - 2 * hour).toISOString(), humidity: 67.5, co2: 790, temp: 29.4, pm25: 19, pm10: 25, tvoc: 0.435, hcho: 0.036, aqi: 39, note: 'ก่อนเปิดพัดลมระบายอากาศใต้ฝ้า', thumbnail: null },
+                { id: 'demo_2', room: 'ใต้ฝ้า / ช่องเซอร์วิส', timestamp: new Date(now - 0.3 * hour).toISOString(), humidity: 55.5, co2: 605, temp: 27.2, pm25: 11, pm10: 15, tvoc: 0.140, hcho: 0.014, aqi: 22, note: 'หลังเปิดช่องเซอร์วิส + เป่าพัดลม 1.5 ชม.', thumbnail: null },
+                { id: 'demo_3', room: 'ห้องนอนใหญ่', timestamp: new Date(now - 3 * hour).toISOString(), humidity: 52.0, co2: 910, temp: 25.0, pm25: 8, pm10: 11, tvoc: 0.082, hcho: 0.010, aqi: 18, note: 'เปิดแอร์ 25°C ปิดประตู', thumbnail: null },
+                { id: 'demo_4', room: 'ห้องทำงาน', timestamp: new Date(now - 4 * hour).toISOString(), humidity: 54.5, co2: 1140, temp: 26.3, pm25: 14, pm10: 19, tvoc: 0.115, hcho: 0.012, aqi: 28, note: 'นั่งทำงานต่อเนื่อง ยังไม่เปิดหน้าต่าง', thumbnail: null },
+                { id: 'demo_5', room: 'ห้องนั่งเล่น', timestamp: new Date(now - 5 * hour).toISOString(), humidity: 57.5, co2: 530, temp: 27.6, pm25: 15, pm10: 21, tvoc: 0.095, hcho: 0.008, aqi: 30, note: 'อากาศถ่ายเทปกติ', thumbnail: null }
+            ];
+
+            const existingIds = new Set(state.records.map(r => r.id));
+            demos.forEach(d => {
+                if (!existingIds.has(d.id)) state.records.push(d);
+            });
+            state.records.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+            saveToStorage();
+            renderStatsTab();
+            renderHistoryTab();
+            showToast('โหลดข้อมูลตัวอย่าง 5 รายการเรียบร้อย');
+        }
+
+        function formatThaiDate(isoStr) {
+            const d = new Date(isoStr);
+            if (isNaN(d)) return isoStr;
+            return d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }) + ' ' +
+                   d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น.';
+        }
+
+        // =========================================================================
+        // 9. EVENT LISTENERS
+        // =========================================================================
+        function setupEventListeners() {
+            const navBtns = document.querySelectorAll('.nav-btn');
+            const tabContents = document.querySelectorAll('.tab-content');
+            const titles = {
+                record: 'บันทึกคุณภาพอากาศ',
+                stats: 'สถิติ & กราฟแยกห้อง',
+                history: 'ประวัติ & ส่งออกข้อมูล'
+            };
+
+            navBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const target = btn.dataset.tab;
+
+                    navBtns.forEach(b => {
+                        b.classList.remove('active', 'text-blue-600');
+                        b.classList.add('text-gray-400');
+                    });
+                    btn.classList.add('active', 'text-blue-600');
+                    btn.classList.remove('text-gray-400');
+
+                    tabContents.forEach(sec => sec.classList.remove('active'));
+                    document.getElementById(`tab-${target}`).classList.add('active');
+                    document.getElementById('headerTitle').textContent = titles[target];
+
+                    if (target === 'stats') renderStatsTab();
+                    if (target === 'history') renderHistoryTab();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                });
+            });
+
+            document.getElementById('imageInput').addEventListener('change', (e) => {
+                if (e.target.files && e.target.files[0]) {
+                    handleImageUpload(e.target.files[0]);
+                }
+            });
+
+            document.getElementById('clearPhotoBtn').addEventListener('click', clearPhotoState);
+
+            document.getElementById('rescanBtn').addEventListener('click', () => {
+                if (state.currentImageBase64) {
+                    runGeminiVisionOcr(state.currentImageBase64, state.currentExifTimestamp);
+                }
+            });
+
+            document.getElementById('recordTimestamp').addEventListener('change', () => {
+                updateTimestampBadge('manual');
+            });
+
+            document.getElementById('resetTimeNowBtn').addEventListener('click', () => {
+                setDefaultTimestamp();
+                showToast('รีเซ็ตเป็นเวลาปัจจุบันของเครื่องแล้ว', 'info');
+            });
+
+            document.getElementById('toggleAddRoomBtn').addEventListener('click', () => {
+                const form = document.getElementById('addRoomForm');
+                form.classList.toggle('hidden');
+                if (!form.classList.contains('hidden')) {
+                    document.getElementById('newRoomInput').focus();
+                }
+            });
+
+            document.getElementById('saveNewRoomBtn').addEventListener('click', () => {
+                const input = document.getElementById('newRoomInput');
+                const name = input.value.trim();
+                if (!name) return;
+                if (!state.rooms.includes(name)) state.rooms.push(name);
+                state.selectedRoom = name;
+                input.value = '';
+                document.getElementById('addRoomForm').classList.add('hidden');
+                saveToStorage();
+                renderRoomPills();
+                showToast(`เพิ่มและเลือกห้อง "${name}" แล้ว`);
+            });
+
+            document.getElementById('valHumidity').addEventListener('input', updateLiveInputHints);
+            document.getElementById('valCo2').addEventListener('input', updateLiveInputHints);
+
+            document.getElementById('resetFormBtn').addEventListener('click', () => {
+                document.getElementById('measurementForm').reset();
+                setDefaultTimestamp();
+                updateLiveInputHints();
+            });
+
+            document.getElementById('measurementForm').addEventListener('submit', handleSaveRecord);
+
+            document.getElementById('statsMetricSelect').addEventListener('change', (e) => {
+                state.statsMetric = e.target.value;
+                renderStatsTab();
+            });
+
+            document.getElementById('historyRoomFilter').addEventListener('change', renderHistoryTab);
+            document.getElementById('exportCsvBtn').addEventListener('click', exportToCSV);
+            document.getElementById('exportJsonBtn').addEventListener('click', exportToJSON);
+
+            document.getElementById('importJsonInput').addEventListener('change', (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    try {
+                        const data = JSON.parse(ev.target.result);
+                        if (Array.isArray(data.records)) {
+                            state.records = data.records;
+                            if (Array.isArray(data.rooms)) state.rooms = data.rooms;
+                            saveToStorage();
+                            renderRoomPills();
+                            renderHistoryTab();
+                            showToast(`กู้คืนข้อมูลสำเร็จ ${state.records.length} รายการ`);
+                        } else {
+                            throw new Error('รูปแบบไฟล์ไม่ถูกต้อง');
+                        }
+                    } catch (err) {
+                        showToast('ไฟล์สำรองข้อมูลไม่ถูกต้อง', 'error');
+                    }
+                };
+                reader.readAsText(file);
+                e.target.value = '';
+            });
+
+            document.getElementById('clearAllDataBtn').addEventListener('click', () => {
+                if (state.records.length === 0) return;
+                showConfirmModal('ล้างประวัติทั้งหมด?', 'ข้อมูลการวัดทุกห้องในเครื่องนี้จะถูกลบถาวร', () => {
+                    state.records = [];
+                    saveToStorage();
+                    renderHistoryTab();
+                    showToast('ล้างข้อมูลทั้งหมดเรียบร้อย');
+                });
+            });
+        }
+
+        window.onload = initApp;
+    </script>
+</body>
+</html>
