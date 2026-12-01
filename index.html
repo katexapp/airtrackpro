@@ -58,7 +58,10 @@
       <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80">
         <div class="flex items-center justify-between mb-2.5">
           <label class="text-xs font-bold uppercase tracking-wider text-slate-500">1. เลือกห้องที่ตรวจวัด</label>
-          <button onclick="addNewRoom()" class="text-xs font-semibold text-sky-600 hover:text-sky-700">+ เพิ่มห้อง</button>
+          <div class="flex items-center gap-3">
+            <button type="button" onclick="openRoomManagerModal()" class="text-xs font-semibold text-slate-500 hover:text-slate-700">จัดการห้อง</button>
+            <button type="button" onclick="addNewRoom()" class="text-xs font-semibold text-sky-600 hover:text-sky-700">+ เพิ่มห้อง</button>
+          </div>
         </div>
         <div id="roomChips" class="flex gap-2 overflow-x-auto no-scrollbar pb-1"></div>
       </div>
@@ -166,8 +169,13 @@
     <section id="tab-stats" class="hidden space-y-4">
       
       <!-- Room Filter -->
-      <div class="bg-white rounded-2xl p-3 shadow-sm border border-slate-200/80">
-        <div id="statsRoomChips" class="flex gap-2 overflow-x-auto no-scrollbar"></div>
+      <div class="bg-white rounded-2xl p-3 shadow-sm border border-slate-200/80 flex items-center gap-2">
+        <div id="statsRoomChips" class="flex-1 flex gap-2 overflow-x-auto no-scrollbar"></div>
+        <button type="button" onclick="openRoomManagerModal()" class="shrink-0 p-2 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 active:scale-95" title="จัดการห้อง">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+          </svg>
+        </button>
       </div>
 
       <!-- Dynamic Alert & Standard Explanation Card -->
@@ -277,6 +285,29 @@
     </div>
   </nav>
 
+  <!-- Room Manager Modal (Add / Edit / Delete Rooms) -->
+  <div id="roomManagerModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">จัดการรายชื่อห้อง</h3>
+        <button onclick="closeRoomManagerModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold">&times;</button>
+      </div>
+
+      <!-- Add New Room Inline -->
+      <form onsubmit="handleAddRoomFromModal(event)" class="flex gap-2">
+        <input id="newRoomModalInput" type="text" placeholder="พิมพ์ชื่อห้องใหม่..." class="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-sky-500" />
+        <button type="submit" class="px-4 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold active:scale-95">เพิ่ม</button>
+      </form>
+
+      <!-- Room List -->
+      <div id="roomManagerList" class="max-h-72 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl"></div>
+
+      <p class="text-[11px] text-slate-400 leading-relaxed">
+        * การแก้ไขชื่อห้องจะอัปเดตชื่อในประวัติและกราฟทั้งหมดให้อัตโนมัติ (ต้องเหลือห้องอย่างน้อย 1 ห้อง)
+      </p>
+    </div>
+  </div>
+
   <!-- API Key Settings Modal -->
   <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
@@ -305,7 +336,7 @@
     const STORAGE_KEY_API = 'airtrack_gemini_api_key';
 
     const DEFAULT_ROOMS = ['ใต้ฝ้า / ช่องเซอร์วิส', 'ห้องนอนใหญ่', 'ห้องทำงาน', 'ห้องนั่งเล่น'];
-    let rooms = JSON.parse(localStorage.getItem(STORAGE_KEY_ROOMS)) || DEFAULT_ROOMS;
+    let rooms = JSON.parse(localStorage.getItem(STORAGE_KEY_ROOMS)) || [...DEFAULT_ROOMS];
     let records = JSON.parse(localStorage.getItem(STORAGE_KEY_RECORDS)) || [];
     let selectedRoom = rooms[0];
     let statsRoom = rooms[0];
@@ -326,7 +357,7 @@
           { value: 40, label: 'เกณฑ์อากาศแห้ง (40%)', color: '#f59e0b' }
         ],
         desc: 'เกณฑ์มาตรฐาน: ความชื้นในบ้านควรอยู่ระหว่าง 40% - 60% RH หากเกิน 60% ต่อเนื่อง เชื้อราใต้ฝ้าและกลิ่นอับจะเติบโตได้เร็ว',
-        getAlert: (latest, max) => {
+        getAlert: (latest) => {
           if (latest > 60) return { level: 'danger', title: `เตือน! ความชื้นล่าสุดสูงเกินเกณฑ์ (${latest}% RH)`, advice: 'ความชื้นเกิน 60% เสี่ยงเชื้อราเติบโต ควรเปิดแอร์โหมด Dry, ใช้เครื่องลดความชื้น หรือเปิดช่องระบายอากาศใต้ฝ้า' };
           if (latest < 40) return { level: 'warn', title: `อากาศค่อนข้างแห้ง (${latest}% RH)`, advice: 'ความชื้นต่ำกว่า 40% อาจทำให้ระคายเคืองคอและผิวแห้ง' };
           return { level: 'ok', title: `ความชื้นอยู่ในเกณฑ์ปลอดภัย (${latest}% RH)`, advice: 'ระดับความชื้นเหมาะสม (40–60% RH) ช่วยยับยั้งเชื้อราและกลิ่นอับได้ดี' };
@@ -438,6 +469,9 @@
 
     // ==================== INITIALIZATION ====================
     function init() {
+      if (!rooms.length) rooms = [...DEFAULT_ROOMS];
+      if (!rooms.includes(selectedRoom)) selectedRoom = rooms[0];
+      if (!rooms.includes(statsRoom)) statsRoom = rooms[0];
       renderRoomChips();
       resetToCurrentTime();
       updateApiKeyBadge();
@@ -492,31 +526,39 @@
       }
     }
 
-    // ==================== ROOM MANAGEMENT ====================
+    // ==================== ROOM MANAGEMENT (ADD / EDIT / DELETE) ====================
+    function escapeHtml(str) {
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
     function renderRoomChips() {
       const container = document.getElementById('roomChips');
-      container.innerHTML = rooms.map(r => {
+      container.innerHTML = rooms.map((r, idx) => {
         const active = r === selectedRoom;
-        return `<button type="button" onclick="selectRoom('${r}')" class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold transition ${active ? 'bg-sky-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">${r}</button>`;
+        return `<button type="button" onclick="selectRoomByIndex(${idx})" class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold transition ${active ? 'bg-sky-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">${escapeHtml(r)}</button>`;
       }).join('');
       document.getElementById('submitRoomName').textContent = selectedRoom;
 
       const statsContainer = document.getElementById('statsRoomChips');
-      statsContainer.innerHTML = rooms.map(r => {
+      statsContainer.innerHTML = rooms.map((r, idx) => {
         const active = r === statsRoom;
-        return `<button type="button" onclick="selectStatsRoom('${r}')" class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold transition ${active ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">${r}</button>`;
+        return `<button type="button" onclick="selectStatsRoomByIndex(${idx})" class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold transition ${active ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">${escapeHtml(r)}</button>`;
       }).join('');
     }
 
-    function selectRoom(room) {
-      selectedRoom = room;
-      renderRoomChips();
+    function selectRoomByIndex(idx) {
+      if (rooms[idx]) {
+        selectedRoom = rooms[idx];
+        renderRoomChips();
+      }
     }
 
-    function selectStatsRoom(room) {
-      statsRoom = room;
-      renderRoomChips();
-      updateStatsView();
+    function selectStatsRoomByIndex(idx) {
+      if (rooms[idx]) {
+        statsRoom = rooms[idx];
+        renderRoomChips();
+        updateStatsView();
+      }
     }
 
     function addNewRoom() {
@@ -531,6 +573,116 @@
         statsRoom = clean;
         renderRoomChips();
       }
+    }
+
+    function openRoomManagerModal() {
+      renderRoomManagerList();
+      document.getElementById('roomManagerModal').classList.remove('hidden');
+    }
+
+    function closeRoomManagerModal() {
+      document.getElementById('roomManagerModal').classList.add('hidden');
+    }
+
+    function renderRoomManagerList() {
+      const listEl = document.getElementById('roomManagerList');
+      listEl.innerHTML = rooms.map((room, idx) => {
+        const count = records.filter(r => r.room === room).length;
+        return `
+          <div class="p-3 flex items-center justify-between gap-2 bg-white">
+            <div class="min-w-0 flex-1">
+              <p class="text-sm font-semibold text-slate-800 truncate">${escapeHtml(room)}</p>
+              <p class="text-[11px] text-slate-400">บันทึกแล้ว ${count} รายการ</p>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" onclick="editRoom(${idx})" class="px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 text-xs font-semibold active:scale-95">
+                แก้ไข
+              </button>
+              <button type="button" onclick="deleteRoom(${idx})" class="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-600 border border-rose-200 text-xs font-semibold active:scale-95">
+                ลบ
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function handleAddRoomFromModal(event) {
+      event.preventDefault();
+      const input = document.getElementById('newRoomModalInput');
+      const clean = input.value.trim();
+      if (!clean) return;
+      if (rooms.includes(clean)) {
+        alert('มีชื่อห้องนี้อยู่แล้วครับ');
+        return;
+      }
+      rooms.push(clean);
+      localStorage.setItem(STORAGE_KEY_ROOMS, JSON.stringify(rooms));
+      input.value = '';
+      selectedRoom = clean;
+      statsRoom = clean;
+      renderRoomChips();
+      renderRoomManagerList();
+      updateStatsView();
+    }
+
+    function editRoom(idx) {
+      const oldName = rooms[idx];
+      if (!oldName) return;
+      const newName = prompt('แก้ไขชื่อห้อง:', oldName);
+      if (!newName || !newName.trim()) return;
+      const clean = newName.trim();
+      if (clean === oldName) return;
+      if (rooms.includes(clean)) {
+        alert('ชื่อห้องนี้ซ้ำกับห้องที่มีอยู่แล้วครับ');
+        return;
+      }
+
+      // Update room list
+      rooms[idx] = clean;
+      localStorage.setItem(STORAGE_KEY_ROOMS, JSON.stringify(rooms));
+
+      // Update existing records belonging to this room
+      records = records.map(r => r.room === oldName ? { ...r, room: clean } : r);
+      localStorage.setItem(STORAGE_KEY_RECORDS, JSON.stringify(records));
+
+      if (selectedRoom === oldName) selectedRoom = clean;
+      if (statsRoom === oldName) statsRoom = clean;
+
+      renderRoomChips();
+      renderRoomManagerList();
+      renderHistory();
+      updateStatsView();
+    }
+
+    function deleteRoom(idx) {
+      if (rooms.length <= 1) {
+        alert('ต้องมีห้องเหลือไว้อย่างน้อย 1 ห้องครับ');
+        return;
+      }
+      const targetRoom = rooms[idx];
+      const count = records.filter(r => r.room === targetRoom).length;
+      const confirmMsg = count > 0
+        ? `ต้องการลบห้อง "${targetRoom}" และข้อมูลที่บันทึกไว้ในห้องนี้ทั้งหมด ${count} รายการใช่ไหมครับ?`
+        : `ต้องการลบห้อง "${targetRoom}" ใช่ไหมครับ?`;
+
+      if (!confirm(confirmMsg)) return;
+
+      rooms.splice(idx, 1);
+      localStorage.setItem(STORAGE_KEY_ROOMS, JSON.stringify(rooms));
+
+      if (count > 0) {
+        records = records.filter(r => r.room !== targetRoom);
+        localStorage.setItem(STORAGE_KEY_RECORDS, JSON.stringify(records));
+      }
+
+      if (selectedRoom === targetRoom) selectedRoom = rooms[0];
+      if (statsRoom === targetRoom) statsRoom = rooms[0];
+
+      renderRoomChips();
+      renderRoomManagerList();
+      renderHistory();
+      updateStatsView();
     }
 
     // ==================== TIME & EXIF HANDLING ====================
@@ -833,7 +985,7 @@
           <div class="bg-white rounded-2xl p-3.5 shadow-sm border ${highHum ? 'border-rose-200' : 'border-slate-200/80'}">
             <div class="flex items-center justify-between mb-2">
               <div class="flex items-center gap-2">
-                <span class="px-2.5 py-0.5 rounded-lg bg-sky-50 text-sky-700 text-xs font-bold">${item.room}</span>
+                <span class="px-2.5 py-0.5 rounded-lg bg-sky-50 text-sky-700 text-xs font-bold">${escapeHtml(item.room)}</span>
                 <span class="text-[11px] text-slate-400">${dt}</span>
               </div>
               <button onclick="deleteRecord(${item.id})" class="text-slate-300 hover:text-rose-500 text-sm px-1">&times;</button>
@@ -844,7 +996,7 @@
               <div><span class="text-[10px] text-slate-400 block">PM2.5</span><strong class="text-slate-800">${item.pm25 ?? '-'}</strong></div>
               <div><span class="text-[10px] text-slate-400 block">TVOC</span><strong class="text-slate-800">${item.tvoc ?? '-'}</strong></div>
             </div>
-            ${item.note ? `<p class="text-[11px] text-slate-500 mt-2">หมายเหตุ: ${item.note}</p>` : ''}
+            ${item.note ? `<p class="text-[11px] text-slate-500 mt-2">หมายเหตุ: ${escapeHtml(item.note)}</p>` : ''}
           </div>
         `;
       }).join('');
@@ -873,7 +1025,7 @@
       }
       const headers = ['Room', 'DateTime', 'Humidity(%RH)', 'CO2(ppm)', 'Temp(C)', 'PM2.5', 'PM10', 'TVOC', 'HCHO', 'AQI', 'Note'];
       const rows = records.map(r => [
-        `"${r.room}"`, r.recordedAt, r.humidity, r.co2, r.temp ?? '', r.pm25 ?? '', r.pm10 ?? '', r.tvoc ?? '', r.hcho ?? '', r.aqi ?? '', `"${(r.note || '').replace(/"/g, '""')}"`
+        `"${r.room.replace(/"/g, '""')}"`, r.recordedAt, r.humidity, r.co2, r.temp ?? '', r.pm25 ?? '', r.pm10 ?? '', r.tvoc ?? '', r.hcho ?? '', r.aqi ?? '', `"${(r.note || '').replace(/"/g, '""')}"`
       ].join(','));
       const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
