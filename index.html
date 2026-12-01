@@ -580,7 +580,6 @@
       rescanBtn.classList.add('hidden');
       statusText.textContent = 'กำลังอ่านเวลา EXIF และย่อขนาดภาพ...';
 
-      // 1. Read EXIF Timestamp first (Fallback #2)
       let exifFound = false;
       try {
         if (window.exifr) {
@@ -600,7 +599,6 @@
         resetToCurrentTime();
       }
 
-      // 2. Compress & Convert to JPEG Base64 via Canvas
       try {
         compressedBase64 = await compressImageToJpegBase64(file, 1024, 0.82);
         const preview = document.getElementById('previewImage');
@@ -613,7 +611,6 @@
         return;
       }
 
-      // 3. Call Gemini Vision API
       await scanImageWithGemini(compressedBase64);
     }
 
@@ -722,7 +719,6 @@
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 25000);
 
-      // Try latest model first with automatic fallback
       const candidateModels = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.0-flash'];
       let result = null;
       let lastError = null;
@@ -735,7 +731,6 @@
           } catch (e) {
             lastError = e;
             if (e.name === 'AbortError' || e.status === 400 || e.status === 403) {
-              // If invalid API key (400/403) or timeout, stop retrying other models unless error mentions model name
               if (!e.message.toLowerCase().includes('model')) throw e;
             }
           }
@@ -757,7 +752,6 @@
         if (parsed.hcho !== null && parsed.hcho !== undefined) document.getElementById('valHcho').value = parsed.hcho;
         if (parsed.aqi !== null && parsed.aqi !== undefined) document.getElementById('valAqi').value = parsed.aqi;
 
-        // Priority #1: Screen Datetime
         if (parsed.screen_datetime && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(parsed.screen_datetime)) {
           document.getElementById('recordedAt').value = parsed.screen_datetime.slice(0, 16);
           setTimeSourceBadge('screen');
@@ -807,7 +801,6 @@
       records.sort((a, b) => new Date(a.recordedAt) - new Date(b.recordedAt));
       localStorage.setItem(STORAGE_KEY_RECORDS, JSON.stringify(records));
 
-      // Reset form inputs
       ['valHumidity', 'valCo2', 'valTemp', 'valPm25', 'valTvoc', 'valHcho', 'valPm10', 'valAqi', 'valNote'].forEach(id => {
         document.getElementById(id).value = '';
       });
@@ -902,7 +895,6 @@
       const cfg = METRIC_CONFIG[selectedMetric];
       const roomRecords = records.filter(r => r.room === statsRoom && r[selectedMetric] !== null && r[selectedMetric] !== undefined);
 
-      // Update standard description
       document.getElementById('metricStandardDesc').textContent = cfg.desc;
 
       if (roomRecords.length === 0) {
@@ -967,23 +959,26 @@
       const allNumbers = [...dataPoints, ...standardValues];
       const suggestedMax = allNumbers.length ? Math.max(...allNumbers) * 1.15 : 100;
 
+      const isSinglePoint = dataPoints.length === 1;
+      const chartLabels = isSinglePoint ? ['', labels[0], ''] : labels;
+      const mainData = isSinglePoint ? [null, dataPoints[0], null] : dataPoints;
+
       const datasets = [{
         label: `${cfg.label} (${cfg.unit})`,
-        data: dataPoints,
+        data: mainData,
         borderColor: cfg.color,
         backgroundColor: cfg.color + '20',
         borderWidth: 2.5,
-        pointRadius: 4,
+        pointRadius: isSinglePoint ? 6 : 4,
         pointBackgroundColor: cfg.color,
         tension: 0.3,
         fill: true
       }];
 
-      // Add Standard Threshold Lines
       (cfg.standards || []).forEach(std => {
         datasets.push({
           label: std.label,
-          data: labels.map(() => std.value),
+          data: chartLabels.map(() => std.value),
           borderColor: std.color,
           borderWidth: 1.5,
           borderDash: [6, 4],
@@ -996,7 +991,7 @@
 
       chartInstance = new Chart(ctx, {
         type: 'line',
-        data: { labels, datasets },
+        data: { labels: chartLabels, datasets },
         options: {
           responsive: true,
           maintainAspectRatio: false,
