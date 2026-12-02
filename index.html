@@ -32,20 +32,27 @@
 <body class="text-slate-800 antialiased">
 
   <!-- Header -->
-  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200 px-4 py-3 flex items-center justify-between">
-    <div class="flex items-center gap-2.5">
-      <div class="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center font-bold text-lg shadow-sm">
+  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200 px-4 py-3 flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center font-bold text-lg shadow-sm shrink-0">
         A
       </div>
-      <div>
-        <h1 class="text-base font-bold text-slate-900 leading-tight">AirTrack Pro</h1>
-        <p class="text-[11px] text-slate-500">วิเคราะห์ความชื้นและคุณภาพอากาศรายห้อง</p>
+      <div class="min-w-0">
+        <h1 class="text-base font-bold text-slate-900 leading-tight truncate">AirTrack Pro</h1>
+        <p class="text-[11px] text-slate-500 truncate">วิเคราะห์ความชื้นและคุณภาพอากาศรายห้อง</p>
       </div>
     </div>
-    <button onclick="openSettingsModal()" id="apiKeyStatusBtn" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 border border-amber-200 active:scale-95 transition">
-      <span id="apiKeyDot" class="w-2 h-2 rounded-full bg-amber-500"></span>
-      <span id="apiKeyLabel">ตั้งค่า API Key</span>
-    </button>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button onclick="forceAppReload()" title="รีเฟรชแอป" class="p-2 rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 active:scale-95 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+        </svg>
+      </button>
+      <button onclick="openSettingsModal()" id="apiKeyStatusBtn" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 border border-amber-200 active:scale-95 transition">
+        <span id="apiKeyDot" class="w-2 h-2 rounded-full bg-amber-500"></span>
+        <span id="apiKeyLabel">ตั้งค่า API Key</span>
+      </button>
+    </div>
   </header>
 
   <!-- Main Content -->
@@ -497,6 +504,12 @@
 
     // ==================== INITIALIZATION ====================
     function init() {
+      // ล้างค่าโมเดลที่อาจจำผิดเป็นรุ่น tts
+      const savedModel = localStorage.getItem(STORAGE_KEY_MODEL) || '';
+      if (savedModel.includes('tts') || savedModel.includes('audio')) {
+        localStorage.removeItem(STORAGE_KEY_MODEL);
+      }
+
       if (!rooms.length) rooms = [...DEFAULT_ROOMS];
       if (!rooms.includes(selectedRoom)) selectedRoom = rooms[0];
       if (!rooms.includes(statsRoom)) statsRoom = rooms[0];
@@ -504,6 +517,12 @@
       resetToCurrentTime();
       updateApiKeyBadge();
       renderHistory();
+    }
+
+    function forceAppReload() {
+      const url = new URL(window.location.href);
+      url.searchParams.set('v', Date.now());
+      window.location.replace(url.toString());
     }
 
     // ==================== API KEY SETTINGS ====================
@@ -779,7 +798,6 @@
         resetToCurrentTime();
       }
 
-      // ย่อขนาดเหลือ 800px (JPEG 0.72) เพื่อให้อัปโหลดผ่านมือถือได้ไวขึ้นเท่าตัวโดยตัวเลขยังคมชัด
       try {
         compressedBase64 = await compressImageToJpegBase64(file, 800, 0.72);
         const preview = document.getElementById('previewImage');
@@ -832,6 +850,17 @@
       if (compressedBase64) {
         scanImageWithGemini(compressedBase64);
       }
+    }
+
+    function isVisionCapableFlashModel(name) {
+      const lower = name.toLowerCase();
+      return lower.includes('flash') &&
+        !lower.includes('tts') &&
+        !lower.includes('audio') &&
+        !lower.includes('image') &&
+        !lower.includes('thinking') &&
+        !lower.includes('live') &&
+        !lower.includes('8b');
     }
 
     async function callGeminiModel(modelName, apiKey, promptText, base64Data, signal) {
@@ -887,7 +916,6 @@
 {"humidity":number|null,"co2":number|null,"temp":number|null,"pm25":number|null,"pm10":number|null,"tvoc":number|null,"hcho":number|null,"aqi":number|null,"screen_datetime":"YYYY-MM-DDTHH:mm"|null}
 ใช้ปี ${currentYear} หากบนจอไม่แสดงปี`;
 
-      // ลำดับโมเดลที่ตอบสนองไวที่สุด (ไม่ใช้รุ่น Thinking/Pro ที่ช้า)
       const cachedModel = localStorage.getItem(STORAGE_KEY_MODEL);
       const defaultFastModels = [
         'gemini-2.5-flash',
@@ -895,7 +923,7 @@
         'gemini-2.0-flash',
         'gemini-1.5-flash'
       ];
-      const modelsToTry = cachedModel
+      const modelsToTry = (cachedModel && isVisionCapableFlashModel(cachedModel))
         ? [cachedModel, ...defaultFastModels.filter(m => m !== cachedModel)]
         : defaultFastModels;
 
@@ -918,31 +946,40 @@
             lastError = e;
             localStorage.removeItem(STORAGE_KEY_MODEL);
             if (e.name === 'AbortError') throw e;
-            // ถ้า API Key ผิดหรือถูกบล็อก (403) ให้หยุดทันทีไม่ต้องลองรุ่นอื่น
             if (e.status === 403 || e.message.toLowerCase().includes('api key not valid')) throw e;
           }
         }
 
-        // หากชื่อรุ่นมาตรฐานด้านบนใช้ไม่ได้เลย ให้ดึงรายชื่อรุ่น Flash จากระบบมาลอง 1 ตัว
+        // หากชื่อรุ่นมาตรฐานด้านบนใช้ไม่ได้เลย ให้ค้นหาจาก ListModels โดยกรองเฉพาะโมเดลที่รองรับรูปภาพ
         if (!result) {
-          statusText.textContent = 'กำลังค้นหารุ่น AI ที่รองรับ...';
+          statusText.textContent = 'กำลังค้นหารุ่น AI ที่รองรับรูปภาพ...';
           const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`, {
             signal: controller.signal
           });
           if (listRes.ok) {
             const listData = await listRes.json();
-            const fallbackModel = (listData.models || [])
+            const availableVisionModels = (listData.models || [])
+              .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
               .map(m => m.name.replace('models/', ''))
-              .find(name => name.includes('flash') && !name.includes('thinking') && !name.includes('image') && !name.includes('audio'));
-            if (fallbackModel) {
-              statusText.textContent = `กำลังอ่านภาพด้วย ${fallbackModel}...`;
-              result = await callGeminiModel(fallbackModel, apiKey, promptText, base64Data, controller.signal);
-              if (result) localStorage.setItem(STORAGE_KEY_MODEL, fallbackModel);
+              .filter(name => isVisionCapableFlashModel(name) && !modelsToTry.includes(name));
+
+            for (const fbModel of availableVisionModels) {
+              try {
+                statusText.textContent = `กำลังอ่านภาพด้วย ${fbModel}...`;
+                result = await callGeminiModel(fbModel, apiKey, promptText, base64Data, controller.signal);
+                if (result) {
+                  localStorage.setItem(STORAGE_KEY_MODEL, fbModel);
+                  break;
+                }
+              } catch (e) {
+                lastError = e;
+                if (e.name === 'AbortError') throw e;
+              }
             }
           }
         }
 
-        if (!result) throw lastError || new Error('ไม่สามารถเรียกใช้โมเดล AI ได้');
+        if (!result) throw lastError || new Error('ไม่พบโมเดล AI ที่รองรับการอ่านภาพในบัญชีนี้');
 
         clearTimeout(timeoutId);
 
