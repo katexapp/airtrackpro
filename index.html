@@ -285,6 +285,33 @@
     </div>
   </nav>
 
+  <!-- Move / Edit Record Modal -->
+  <div id="editRecordModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <form onsubmit="saveEditedRecord(event)" class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">ย้ายห้อง / แก้ไขข้อมูลที่บันทึก</h3>
+        <button type="button" onclick="closeEditRecordModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold">&times;</button>
+      </div>
+      <input type="hidden" id="editRecordId" />
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 mb-1">ย้ายไปห้อง</label>
+        <select id="editRecordRoom" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-800 bg-white focus:outline-none focus:border-sky-500"></select>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 mb-1">วัน-เดือน-ปี และเวลา</label>
+        <input id="editRecordTime" type="datetime-local" required class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-800 focus:outline-none focus:border-sky-500" />
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 mb-1">หมายเหตุ</label>
+        <input id="editRecordNote" type="text" placeholder="ระบุสภาพแวดล้อมขณะวัด..." class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-800 focus:outline-none focus:border-sky-500" />
+      </div>
+      <div class="flex gap-2 pt-1">
+        <button type="submit" class="flex-1 py-2.5 rounded-xl bg-sky-600 text-white text-sm font-bold active:scale-95">บันทึกการย้าย</button>
+        <button type="button" onclick="closeEditRecordModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-600 text-sm font-semibold active:scale-95">ยกเลิก</button>
+      </div>
+    </form>
+  </div>
+
   <!-- Room Manager Modal (Add / Edit / Delete Rooms) -->
   <div id="roomManagerModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
@@ -638,11 +665,9 @@
         return;
       }
 
-      // Update room list
       rooms[idx] = clean;
       localStorage.setItem(STORAGE_KEY_ROOMS, JSON.stringify(rooms));
 
-      // Update existing records belonging to this room
       records = records.map(r => r.room === oldName ? { ...r, room: clean } : r);
       localStorage.setItem(STORAGE_KEY_RECORDS, JSON.stringify(records));
 
@@ -922,7 +947,7 @@
       }
     }
 
-    // ==================== SAVE & HISTORY ====================
+    // ==================== SAVE, MOVE & HISTORY ====================
     function saveRecord(event) {
       event.preventDefault();
       const recordedAt = document.getElementById('recordedAt').value;
@@ -968,6 +993,42 @@
       switchTab('stats');
     }
 
+    function openEditRecordModal(id) {
+      const item = records.find(r => r.id === id);
+      if (!item) return;
+
+      document.getElementById('editRecordId').value = item.id;
+      const roomSelect = document.getElementById('editRecordRoom');
+      const roomOptions = rooms.includes(item.room) ? rooms : [item.room, ...rooms];
+      roomSelect.innerHTML = roomOptions.map(r => `<option value="${escapeHtml(r)}" ${r === item.room ? 'selected' : ''}>${escapeHtml(r)}</option>`).join('');
+
+      document.getElementById('editRecordTime').value = item.recordedAt.slice(0, 16);
+      document.getElementById('editRecordNote').value = item.note || '';
+      document.getElementById('editRecordModal').classList.remove('hidden');
+    }
+
+    function closeEditRecordModal() {
+      document.getElementById('editRecordModal').classList.add('hidden');
+    }
+
+    function saveEditedRecord(event) {
+      event.preventDefault();
+      const id = Number(document.getElementById('editRecordId').value);
+      const newRoom = document.getElementById('editRecordRoom').value;
+      const newTime = document.getElementById('editRecordTime').value;
+      const newNote = document.getElementById('editRecordNote').value.trim();
+
+      records = records.map(r => r.id === id ? { ...r, room: newRoom, recordedAt: newTime, note: newNote } : r);
+      records.sort((a, b) => new Date(a.recordedAt) - new Date(b.recordedAt));
+      localStorage.setItem(STORAGE_KEY_RECORDS, JSON.stringify(records));
+
+      statsRoom = newRoom;
+      renderRoomChips();
+      renderHistory();
+      updateStatsView();
+      closeEditRecordModal();
+    }
+
     function renderHistory() {
       const listEl = document.getElementById('historyList');
       document.getElementById('historyCountText').textContent = `${records.length} รายการ`;
@@ -983,12 +1044,15 @@
         const highHum = item.humidity > 60;
         return `
           <div class="bg-white rounded-2xl p-3.5 shadow-sm border ${highHum ? 'border-rose-200' : 'border-slate-200/80'}">
-            <div class="flex items-center justify-between mb-2">
-              <div class="flex items-center gap-2">
-                <span class="px-2.5 py-0.5 rounded-lg bg-sky-50 text-sky-700 text-xs font-bold">${escapeHtml(item.room)}</span>
-                <span class="text-[11px] text-slate-400">${dt}</span>
+            <div class="flex items-center justify-between mb-2 gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="px-2.5 py-0.5 rounded-lg bg-sky-50 text-sky-700 text-xs font-bold truncate">${escapeHtml(item.room)}</span>
+                <span class="text-[11px] text-slate-400 shrink-0">${dt}</span>
               </div>
-              <button onclick="deleteRecord(${item.id})" class="text-slate-300 hover:text-rose-500 text-sm px-1">&times;</button>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button onclick="openEditRecordModal(${item.id})" class="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-sky-50 text-slate-600 hover:text-sky-700 text-[11px] font-semibold">ย้ายห้อง</button>
+                <button onclick="deleteRecord(${item.id})" class="text-slate-300 hover:text-rose-500 text-base px-1">&times;</button>
+              </div>
             </div>
             <div class="grid grid-cols-4 gap-2 text-center bg-slate-50 rounded-xl p-2 text-xs">
               <div><span class="text-[10px] text-slate-400 block">ความชื้น</span><strong class="${highHum ? 'text-rose-600' : 'text-slate-800'}">${item.humidity}%</strong></div>
