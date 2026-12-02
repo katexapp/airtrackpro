@@ -879,6 +879,7 @@
       rescanBtn.classList.add('hidden');
       statusText.textContent = 'AI กำลังอ่านค่าตัวเลขและเวลาจากหน้าจอเครื่องวัด...';
 
+      const currentYear = new Date().getFullYear();
       const promptText = `อ่านค่าตัวเลขและวันเวลาที่ปรากฏบนหน้าจอเครื่องวัดคุณภาพอากาศในรูปภาพนี้ แล้วตอบกลับเป็น JSON เท่านั้น (ห้ามมี markdown หรือคำอธิบายอื่น):
 {
   "humidity": number or null,
@@ -891,25 +892,41 @@
   "aqi": number or null,
   "screen_datetime": "YYYY-MM-DDTHH:mm" or null
 }
-หมายเหตุ: ถ้าบนหน้าจอเห็นวันที่และเวลาครบ (เช่น 2026-12-01 12:30 หรือ 12/01 12:30 โดยใช้ปีปัจจุบัน 2026 หากไม่แสดงปี) ให้ใส่ใน screen_datetime ถ้าไม่มีเวลาบนจอให้ใส่ null`;
+หมายเหตุ: ถ้าบนหน้าจอเห็นวันที่และเวลาครบ (เช่น ${currentYear}-12-01 12:30 หรือ 12/01 12:30 โดยใช้ปีปัจจุบัน ${currentYear} หากไม่แสดงปี) ให้ใส่ใน screen_datetime ถ้าไม่มีเวลาบนจอให้ใส่ null`;
 
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 25000);
 
-      const candidateModels = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.0-flash'];
-      let result = null;
-      let lastError = null;
-
       try {
-        for (const model of candidateModels) {
+        // ดึงรายชื่อโมเดลที่ API Key นี้รองรับจริงจากระบบอัตโนมัติ
+        const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`, {
+          signal: controller.signal
+        });
+        if (!listRes.ok) {
+          const errJson = await listRes.json().catch(() => ({}));
+          throw new Error(errJson?.error?.message || `API Key ไม่ถูกต้อง (HTTP ${listRes.status})`);
+        }
+        const listData = await listRes.json();
+        const validModels = (listData.models || [])
+          .filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && m.name.includes('flash') && !m.name.includes('lite') && !m.name.includes('8b'))
+          .map(m => m.name.replace('models/', ''))
+          .sort()
+          .reverse();
+
+        if (!validModels.length) {
+          throw new Error('ไม่พบโมเดล Flash ที่รองรับการอ่านภาพในบัญชีนี้');
+        }
+
+        let result = null;
+        let lastError = null;
+
+        for (const model of validModels) {
           try {
             result = await callGeminiModel(model, apiKey, promptText, base64Data, controller.signal);
             if (result) break;
           } catch (e) {
             lastError = e;
-            if (e.name === 'AbortError' || e.status === 400 || e.status === 403) {
-              if (!e.message.toLowerCase().includes('model')) throw e;
-            }
+            if (e.name === 'AbortError') throw e;
           }
         }
 
@@ -943,7 +960,7 @@
         rescanBtn.classList.remove('hidden');
         statusText.textContent = err.name === 'AbortError'
           ? 'หมดเวลาเชื่อมต่อ (25 วินาที) กรุณากดสแกนใหม่หรือกรอกตัวเลขเอง'
-          : `สแกนไม่สำเร็จ (${err.message}) กรุณาตรวจสอบ API Key หรือกรอกตัวเลขเอง`;
+          : `สแกนไม่สำเร็จ (${err.message})`;
       }
     }
 
