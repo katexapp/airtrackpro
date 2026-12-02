@@ -361,6 +361,7 @@
     const STORAGE_KEY_RECORDS = 'airtrack_records_v2';
     const STORAGE_KEY_ROOMS = 'airtrack_rooms_v2';
     const STORAGE_KEY_API = 'airtrack_gemini_api_key';
+    const STORAGE_KEY_MODEL = 'airtrack_working_model';
 
     const DEFAULT_ROOMS = ['ใต้ฝ้า / ช่องเซอร์วิส', 'ห้องนอนใหญ่', 'ห้องทำงาน', 'ห้องนั่งเล่น'];
     let rooms = JSON.parse(localStorage.getItem(STORAGE_KEY_ROOMS)) || [...DEFAULT_ROOMS];
@@ -523,6 +524,7 @@
         return;
       }
       localStorage.setItem(STORAGE_KEY_API, key);
+      localStorage.removeItem(STORAGE_KEY_MODEL);
       updateApiKeyBadge();
       closeSettingsModal();
       if (compressedBase64) {
@@ -532,6 +534,7 @@
 
     function clearApiKey() {
       localStorage.removeItem(STORAGE_KEY_API);
+      localStorage.removeItem(STORAGE_KEY_MODEL);
       document.getElementById('geminiApiKeyInput').value = '';
       updateApiKeyBadge();
       closeSettingsModal();
@@ -742,7 +745,7 @@
       setTimeSourceBadge('manual');
     }
 
-    // ==================== IMAGE UPLOAD & GEMINI VISION OCR ====================
+    // ==================== IMAGE UPLOAD & FAST GEMINI VISION OCR ====================
     async function handleImageUpload(event) {
       const file = event.target.files[0];
       if (!file) return;
@@ -776,8 +779,9 @@
         resetToCurrentTime();
       }
 
+      // ย่อขนาดเหลือ 800px (JPEG 0.72) เพื่อให้อัปโหลดผ่านมือถือได้ไวขึ้นเท่าตัวโดยตัวเลขยังคมชัด
       try {
-        compressedBase64 = await compressImageToJpegBase64(file, 1024, 0.82);
+        compressedBase64 = await compressImageToJpegBase64(file, 800, 0.72);
         const preview = document.getElementById('previewImage');
         preview.src = 'data:image/jpeg;base64,' + compressedBase64;
         preview.classList.remove('hidden');
@@ -877,56 +881,64 @@
       statusBar.classList.remove('hidden');
       spinner.classList.remove('hidden');
       rescanBtn.classList.add('hidden');
-      statusText.textContent = 'AI กำลังอ่านค่าตัวเลขและเวลาจากหน้าจอเครื่องวัด...';
 
       const currentYear = new Date().getFullYear();
-      const promptText = `อ่านค่าตัวเลขและวันเวลาที่ปรากฏบนหน้าจอเครื่องวัดคุณภาพอากาศในรูปภาพนี้ แล้วตอบกลับเป็น JSON เท่านั้น (ห้ามมี markdown หรือคำอธิบายอื่น):
-{
-  "humidity": number or null,
-  "co2": number or null,
-  "temp": number or null,
-  "pm25": number or null,
-  "pm10": number or null,
-  "tvoc": number or null,
-  "hcho": number or null,
-  "aqi": number or null,
-  "screen_datetime": "YYYY-MM-DDTHH:mm" or null
-}
-หมายเหตุ: ถ้าบนหน้าจอเห็นวันที่และเวลาครบ (เช่น ${currentYear}-12-01 12:30 หรือ 12/01 12:30 โดยใช้ปีปัจจุบัน ${currentYear} หากไม่แสดงปี) ให้ใส่ใน screen_datetime ถ้าไม่มีเวลาบนจอให้ใส่ null`;
+      const promptText = `อ่านตัวเลขและเวลาบนหน้าจอเครื่องวัดคุณภาพอากาศ ตอบเป็น JSON เท่านั้น:
+{"humidity":number|null,"co2":number|null,"temp":number|null,"pm25":number|null,"pm10":number|null,"tvoc":number|null,"hcho":number|null,"aqi":number|null,"screen_datetime":"YYYY-MM-DDTHH:mm"|null}
+ใช้ปี ${currentYear} หากบนจอไม่แสดงปี`;
+
+      // ลำดับโมเดลที่ตอบสนองไวที่สุด (ไม่ใช้รุ่น Thinking/Pro ที่ช้า)
+      const cachedModel = localStorage.getItem(STORAGE_KEY_MODEL);
+      const defaultFastModels = [
+        'gemini-2.5-flash',
+        'gemini-2.5-flash-lite',
+        'gemini-2.0-flash',
+        'gemini-1.5-flash'
+      ];
+      const modelsToTry = cachedModel
+        ? [cachedModel, ...defaultFastModels.filter(m => m !== cachedModel)]
+        : defaultFastModels;
 
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 25000);
+      const timeoutId = setTimeout(() => controller.abort(), 45000);
+
+      let result = null;
+      let lastError = null;
 
       try {
-        // ดึงรายชื่อโมเดลที่ API Key นี้รองรับจริงจากระบบอัตโนมัติ
-        const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`, {
-          signal: controller.signal
-        });
-        if (!listRes.ok) {
-          const errJson = await listRes.json().catch(() => ({}));
-          throw new Error(errJson?.error?.message || `API Key ไม่ถูกต้อง (HTTP ${listRes.status})`);
-        }
-        const listData = await listRes.json();
-        const validModels = (listData.models || [])
-          .filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && m.name.includes('flash') && !m.name.includes('lite') && !m.name.includes('8b'))
-          .map(m => m.name.replace('models/', ''))
-          .sort()
-          .reverse();
-
-        if (!validModels.length) {
-          throw new Error('ไม่พบโมเดล Flash ที่รองรับการอ่านภาพในบัญชีนี้');
-        }
-
-        let result = null;
-        let lastError = null;
-
-        for (const model of validModels) {
+        for (const model of modelsToTry) {
           try {
+            statusText.textContent = `กำลังอ่านภาพด้วย ${model}...`;
             result = await callGeminiModel(model, apiKey, promptText, base64Data, controller.signal);
-            if (result) break;
+            if (result) {
+              localStorage.setItem(STORAGE_KEY_MODEL, model);
+              break;
+            }
           } catch (e) {
             lastError = e;
+            localStorage.removeItem(STORAGE_KEY_MODEL);
             if (e.name === 'AbortError') throw e;
+            // ถ้า API Key ผิดหรือถูกบล็อก (403) ให้หยุดทันทีไม่ต้องลองรุ่นอื่น
+            if (e.status === 403 || e.message.toLowerCase().includes('api key not valid')) throw e;
+          }
+        }
+
+        // หากชื่อรุ่นมาตรฐานด้านบนใช้ไม่ได้เลย ให้ดึงรายชื่อรุ่น Flash จากระบบมาลอง 1 ตัว
+        if (!result) {
+          statusText.textContent = 'กำลังค้นหารุ่น AI ที่รองรับ...';
+          const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`, {
+            signal: controller.signal
+          });
+          if (listRes.ok) {
+            const listData = await listRes.json();
+            const fallbackModel = (listData.models || [])
+              .map(m => m.name.replace('models/', ''))
+              .find(name => name.includes('flash') && !name.includes('thinking') && !name.includes('image') && !name.includes('audio'));
+            if (fallbackModel) {
+              statusText.textContent = `กำลังอ่านภาพด้วย ${fallbackModel}...`;
+              result = await callGeminiModel(fallbackModel, apiKey, promptText, base64Data, controller.signal);
+              if (result) localStorage.setItem(STORAGE_KEY_MODEL, fallbackModel);
+            }
           }
         }
 
@@ -959,7 +971,7 @@
         spinner.classList.add('hidden');
         rescanBtn.classList.remove('hidden');
         statusText.textContent = err.name === 'AbortError'
-          ? 'หมดเวลาเชื่อมต่อ (25 วินาที) กรุณากดสแกนใหม่หรือกรอกตัวเลขเอง'
+          ? 'หมดเวลาเชื่อมต่อ (45 วินาที) กรุณาเช็กสัญญาณเน็ตแล้วกดสแกนใหม่'
           : `สแกนไม่สำเร็จ (${err.message})`;
       }
     }
